@@ -925,13 +925,18 @@ func (s *Store) CompleteSync(ctx context.Context, run model.SyncRun, clusters []
 	}
 	removed := int(tag.RowsAffected())
 
-	if _, err := tx.Exec(ctx, `
+	tag, err = tx.Exec(ctx, `
 		UPDATE sync_runs SET status = 'succeeded', discovered_count = $2,
 			changed_count = $3, removed_count = $4, completed_at = NOW(), error = ''
-		WHERE id = $1`,
+		WHERE id = $1 AND status = 'running'`,
 		run.ID, len(clusters), changed, removed,
-	); err != nil {
+	)
+	if err != nil {
 		return err
+	}
+	if tag.RowsAffected() == 0 {
+		// Run was already marked failed/stale; roll back cluster changes.
+		return nil
 	}
 	if _, err := tx.Exec(ctx, `
 		UPDATE cloud_sources SET last_sync_status = 'succeeded',
@@ -946,7 +951,7 @@ func (s *Store) FailSync(ctx context.Context, run model.SyncRun, message string)
 	_, err := s.pool.Exec(ctx, `
 		WITH updated AS (
 			UPDATE sync_runs SET status = 'failed', error = $2, completed_at = NOW()
-			WHERE id = $1 RETURNING source_id
+			WHERE id = $1 AND status IN ('queued', 'running') RETURNING source_id
 		)
 		UPDATE cloud_sources SET last_sync_status = 'failed',
 			last_sync_at = NOW(), last_sync_error = $2, updated_at = NOW()

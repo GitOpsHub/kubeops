@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   getResourceManifestComparison,
   getTargetResources,
@@ -116,11 +116,18 @@ export function ApplicationManifestsModal({ onboardingId, namespace, targets, on
     return () => controller.abort()
   }, [onboardingId, selectedNode, targetId])
 
+  const preparedManifests = useMemo(
+    () => prepareManifestPair(desiredManifest, liveManifest, hideGeneratedFields),
+    [desiredManifest, liveManifest, hideGeneratedFields],
+  )
+  const diffRows = useMemo(
+    () => buildManifestDiff(preparedManifests.desired, preparedManifests.live),
+    [preparedManifests.desired, preparedManifests.live],
+  )
+
   if (!target) return null
 
   const deploymentSync = syncLabel(target)
-  const preparedManifests = prepareManifestPair(desiredManifest, liveManifest, hideGeneratedFields)
-  const diffRows = buildManifestDiff(preparedManifests.desired, preparedManifests.live)
   const changedRows = diffRows.filter((row) => row.tone !== 'same').length
   const generatedResource = !desiredManifest.trim()
 

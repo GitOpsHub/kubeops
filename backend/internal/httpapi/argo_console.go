@@ -154,6 +154,9 @@ func (api *API) applicationLogs(w http.ResponseWriter, r *http.Request) {
 	}
 	defer stream.Close()
 
+	if query.Follow {
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
+	}
 	w.Header().Set("Content-Type", "application/x-ndjson; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache, no-store")
 	w.Header().Set("X-Accel-Buffering", "no")

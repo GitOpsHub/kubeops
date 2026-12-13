@@ -48,6 +48,10 @@ export function useApplicationsQuery() {
 
   const [searchDraft, setSearchDraft] = useState(search)
 
+  useEffect(() => {
+    setSearchDraft(search)
+  }, [search])
+
   const updateParams = useCallback(
     (changes: Record<string, string>, resetPage = true) => {
       const next = new URLSearchParams(searchParams)

@@ -382,9 +382,11 @@ func (api *API) scaleNodePool(w http.ResponseWriter, r *http.Request) {
 	var request struct {
 		DesiredCount *int32 `json:"desiredCount"`
 	}
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&request); err != nil || request.DesiredCount == nil || *request.DesiredCount < 0 {
+	present, ok := readJSONBody(w, r, &request)
+	if !ok {
+		return
+	}
+	if !present || request.DesiredCount == nil || *request.DesiredCount < 0 {
 		writeError(w, http.StatusBadRequest, "desiredCount must be a nonnegative integer")
 		return
 	}
@@ -622,7 +624,7 @@ func (api *API) autoSync(w http.ResponseWriter, r *http.Request) {
 	runs, err := api.syncer.SyncStale(context.WithoutCancel(r.Context()), "auto")
 	if err != nil {
 		slog.Error("run automatic sync", "error", err)
-		if runs == nil {
+		if len(runs) == 0 {
 			writeError(w, http.StatusInternalServerError, "unable to run automatic cloud source sync")
 			return
 		}
@@ -639,9 +641,11 @@ func (api *API) createApplicationOnboarding(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	var input onboarding.CreateInput
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 300*1024))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&input); err != nil {
+	present, ok := readJSONBody(w, r, &input)
+	if !ok {
+		return
+	}
+	if !present {
 		writeError(w, http.StatusBadRequest, "request body must contain valid onboarding JSON")
 		return
 	}
@@ -866,13 +870,15 @@ func (api *API) scaleApplicationOnboarding(w http.ResponseWriter, r *http.Reques
 	var input struct {
 		Replicas *int32 `json:"replicas"`
 	}
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&input); err != nil || input.Replicas == nil {
+	present, ok := readJSONBody(w, r, &input)
+	if !ok {
+		return
+	}
+	if !present || input.Replicas == nil {
 		writeError(w, http.StatusBadRequest, "request body must contain a replica count")
 		return
 	}
-	result, err := api.onboarder.Scale(r.Context(), r.PathValue("id"), *input.Replicas)
+	result, err := api.onboarder.Scale(r.Context(), strings.TrimSpace(r.PathValue("id")), *input.Replicas)
 	var validationError onboarding.ValidationError
 	var externalError onboarding.ExternalError
 	switch {

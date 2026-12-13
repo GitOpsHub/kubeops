@@ -71,7 +71,7 @@ function SyncError({ message }: { message: string }) {
 
 export function SourcesPage() {
   const { refreshSyncStatus } = useOutletContext<AppShellContext>()
-  const [syncing, setSyncing] = useState('')
+  const [syncing, setSyncing] = useState<Set<string>>(() => new Set())
   const [actionError, setActionError] = useState('')
 
   const load = useCallback(async (signal: AbortSignal) => {
@@ -93,7 +93,11 @@ export function SourcesPage() {
   }, [runs])
 
   async function syncSource(source: CloudSource) {
-    setSyncing(source.id)
+    setSyncing((prev) => {
+      const next = new Set(prev)
+      next.add(source.id)
+      return next
+    })
     setActionError('')
     try {
       await queueSourceSync(source.id)
@@ -101,7 +105,11 @@ export function SourcesPage() {
     } catch (error) {
       setActionError(errorMessage(error, 'Sync could not be started'))
     } finally {
-      setSyncing('')
+      setSyncing((prev) => {
+        const next = new Set(prev)
+        next.delete(source.id)
+        return next
+      })
     }
   }
 
@@ -198,10 +206,10 @@ export function SourcesPage() {
                     size="sm"
                     variant="ghost"
                     onClick={() => void syncSource(source)}
-                    disabled={!source.enabled}
-                    loading={syncing === source.id}
+                    disabled={!source.enabled || syncing.has(source.id)}
+                    loading={syncing.has(source.id)}
                   >
-                    {syncing === source.id ? 'Syncing…' : 'Sync now'}
+                    {syncing.has(source.id) ? 'Syncing…' : 'Sync now'}
                   </Button>
                   {error && <SyncError message={error} />}
                 </li>

@@ -101,7 +101,7 @@ export async function getOnboardingClusters(signal?: AbortSignal) {
   while (true) {
     const response = await request<ClusterPage>(`/clusters?page=${page}&pageSize=200`, { signal })
     clusters.push(...response.items)
-    if (clusters.length >= response.total) break
+    if (response.items.length === 0 || clusters.length >= response.total || page >= 50) break
     page++
   }
   return clusters
@@ -291,7 +291,12 @@ export async function streamPodLogs(
   let buffered = ''
   const consume = (line: string) => {
     if (!line.trim()) return
-    const entry = JSON.parse(line) as PodLogEntry
+    let entry: PodLogEntry
+    try {
+      entry = JSON.parse(line) as PodLogEntry
+    } catch {
+      throw new Error('Received malformed log entry from server')
+    }
     if (entry.error) throw new Error(entry.error)
     onEntry(entry)
   }

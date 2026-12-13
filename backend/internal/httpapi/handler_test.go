@@ -781,6 +781,7 @@ func TestScaleNodePool(t *testing.T) {
 		"/api/clusters/cluster-1/node-pools/workers/scale",
 		strings.NewReader(`{"desiredCount":5}`),
 	)
+	request.Header.Set("Content-Type", "application/json")
 
 	handler.ServeHTTP(response, request)
 
@@ -817,6 +818,7 @@ func TestScaleNodePoolErrors(t *testing.T) {
 				"/api/clusters/cluster-1/node-pools/workers/scale",
 				strings.NewReader(`{"desiredCount":5}`),
 			)
+			request.Header.Set("Content-Type", "application/json")
 			handler.ServeHTTP(response, request)
 			if response.Code != test.status {
 				t.Fatalf("expected status %d, got %d", test.status, response.Code)
@@ -849,6 +851,7 @@ func TestCreateApplicationOnboarding(t *testing.T) {
 			"valuesYaml":"replicaCount: 2\n"
 		}`),
 	)
+	request.Header.Set("Content-Type", "application/json")
 
 	handler.ServeHTTP(response, request)
 
@@ -868,11 +871,13 @@ func TestScaleApplicationOnboarding(t *testing.T) {
 		config.Config{}, &fakeRepository{}, &fakeClusterManager{}, onboarder,
 	)
 	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, httptest.NewRequest(
+	request := httptest.NewRequest(
 		http.MethodPost,
 		"/api/application-onboardings/onboarding-1/scale",
 		strings.NewReader(`{"replicas":5}`),
-	))
+	)
+	request.Header.Set("Content-Type", "application/json")
+	handler.ServeHTTP(response, request)
 
 	if response.Code != http.StatusOK || onboarder.scaleID != "onboarding-1" ||
 		onboarder.replicas != 5 {
@@ -888,11 +893,13 @@ func TestScaleApplicationOnboardingRequiresReplicaCount(t *testing.T) {
 		config.Config{}, &fakeRepository{}, &fakeClusterManager{}, &fakeApplicationOnboarder{},
 	)
 	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, httptest.NewRequest(
+	request := httptest.NewRequest(
 		http.MethodPost,
 		"/api/application-onboardings/onboarding-1/scale",
 		strings.NewReader(`{}`),
-	))
+	)
+	request.Header.Set("Content-Type", "application/json")
+	handler.ServeHTTP(response, request)
 
 	if response.Code != http.StatusBadRequest {
 		t.Fatalf("unexpected status: %d %s", response.Code, response.Body.String())
@@ -907,10 +914,9 @@ func TestCreateApplicationOnboardingValidationError(t *testing.T) {
 		config.Config{}, &fakeRepository{}, &fakeClusterManager{}, onboarder,
 	)
 	response := httptest.NewRecorder()
-	handler.ServeHTTP(
-		response,
-		httptest.NewRequest(http.MethodPost, "/api/application-onboardings", strings.NewReader(`{}`)),
-	)
+	request := httptest.NewRequest(http.MethodPost, "/api/application-onboardings", strings.NewReader(`{}`))
+	request.Header.Set("Content-Type", "application/json")
+	handler.ServeHTTP(response, request)
 	if response.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("expected status 422, got %d", response.Code)
 	}

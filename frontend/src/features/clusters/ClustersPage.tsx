@@ -262,7 +262,6 @@ export function ClustersPage() {
                 label={`Search within ${providerLabels[provider]}`}
                 placeholder={`Search ${providerLabels[provider]} clusters`}
                 value={providerSearch}
-                autoFocus
                 onChange={(value) => updateFilter(() => setProviderSearch(value))}
               />
             )}

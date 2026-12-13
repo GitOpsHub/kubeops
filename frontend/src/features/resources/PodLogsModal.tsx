@@ -54,10 +54,14 @@ export function PodLogsModal({ node, onboardingId, targetId, onClose }: Props) {
     return () => controller.abort()
   }, [node, onboardingId, targetId])
 
-  // Follow the tail as lines arrive.
+  // Follow the tail as lines arrive unless the user scrolled up to read earlier logs.
   useEffect(() => {
     const output = outputRef.current
-    if (output) output.scrollTop = output.scrollHeight
+    if (!output) return
+    const nearBottom = output.scrollHeight - output.scrollTop - output.clientHeight < 48
+    if (nearBottom || lines.length <= 1) {
+      output.scrollTop = output.scrollHeight
+    }
   }, [lines])
 
   return (

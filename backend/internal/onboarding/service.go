@@ -658,6 +658,11 @@ func (s *Service) SyncWithOptions(
 	if err != nil {
 		return model.ApplicationOnboarding{}, err
 	}
+	if record.Status == model.OnboardingOffboarded {
+		return model.ApplicationOnboarding{}, ValidationError{
+			Message: "offboarded applications cannot be synced",
+		}
+	}
 	targets, err := selectTargets(record.Targets, options.TargetIDs)
 	if err != nil {
 		return model.ApplicationOnboarding{}, err

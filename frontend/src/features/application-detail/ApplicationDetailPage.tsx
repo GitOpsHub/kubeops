@@ -54,6 +54,7 @@ export function ApplicationDetailPage() {
   const [scaling, setScaling] = useState(false)
   const [scaleError, setScaleError] = useState('')
   const [confirmingOffboard, setConfirmingOffboard] = useState(false)
+  const [offboardError, setOffboardError] = useState('')
   const [activeTab, setActiveTab] = useState('resources')
   const [resourceTargetId, setResourceTargetId] = useState('')
   const [endpoints, setEndpoints] = useState<ApplicationEndpoint[]>([])
@@ -161,6 +162,7 @@ export function ApplicationDetailPage() {
     if (!record) return
     setAction('offboard')
     setFeedback(null)
+    setOffboardError('')
     try {
       const next = await offboardApplicationOnboarding(record.id)
       setConfirmingOffboard(false)
@@ -180,10 +182,7 @@ export function ApplicationDetailPage() {
         message: 'One or more clusters could not be offboarded. GitHub values were kept.',
       })
     } catch (error) {
-      setFeedback({
-        tone: 'error',
-        message: errorMessage(error, 'Application could not be offboarded.'),
-      })
+      setOffboardError(errorMessage(error, 'Application could not be offboarded.'))
     } finally {
       setAction(null)
     }
@@ -397,7 +396,11 @@ export function ApplicationDetailPage() {
         record={record}
         open={confirmingOffboard}
         submitting={action === 'offboard'}
-        onClose={() => setConfirmingOffboard(false)}
+        error={offboardError}
+        onClose={() => {
+          setConfirmingOffboard(false)
+          setOffboardError('')
+        }}
         onConfirm={() => void offboard()}
       />
     </section>

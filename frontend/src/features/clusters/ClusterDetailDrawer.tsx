@@ -200,9 +200,16 @@ export function ClusterDetailDrawer({
   }
 
   function reviewScale(pool: NodePool) {
-    const value = Number(desiredCounts[pool.id])
-    if (!Number.isInteger(value) || value < 0) {
+    const raw = (desiredCounts[pool.id] ?? '').trim()
+    const value = Number(raw)
+    if (raw === '' || !Number.isInteger(value) || value < 0) {
       setScaleMessage('Enter a nonnegative whole number of nodes.')
+      return
+    }
+    const min = pool.minCount ?? 0
+    if (value < min || (pool.maxCount !== undefined && value > pool.maxCount)) {
+      const range = pool.maxCount !== undefined ? `between ${min} and ${pool.maxCount}` : `at least ${min}`
+      setScaleMessage(`Enter a whole number of nodes ${range}.`)
       return
     }
     setScaleMessage('')

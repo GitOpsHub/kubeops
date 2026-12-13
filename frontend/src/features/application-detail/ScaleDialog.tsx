@@ -42,7 +42,7 @@ export function ScaleDialog({
       size="sm"
       dismissible={!submitting}
     >
-      <form onSubmit={submit}>
+      <form onSubmit={submit} noValidate>
         <header className="dialog-header">
           <div className="dialog-title-group">
             <p className="kicker">GitOps scaling</p>

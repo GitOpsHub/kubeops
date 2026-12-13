@@ -64,9 +64,14 @@ export function Dialog({
    * dialog return you to where you were.
    */
   const restoreTo = useRef<HTMLElement | null>(null)
+  const contentRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
-    if (open) restoreTo.current = document.activeElement as HTMLElement | null
+    if (!open) return
+    const active = document.activeElement as HTMLElement | null
+    if (active && !contentRef.current?.contains(active)) {
+      restoreTo.current = active
+    }
   }, [open])
 
   return (
@@ -79,6 +84,7 @@ export function Dialog({
             still outside. */}
         <RadixDialog.Overlay className={`dialog-backdrop dialog-backdrop--${variant}`}>
           <RadixDialog.Content
+            ref={contentRef}
             className={`dialog dialog--${size} dialog--${variant} ${className}`.trim()}
             // Spread, never `role={alert ? 'alertdialog' : undefined}`: Radix sets
             // role="dialog" and then spreads our props over it, so passing an

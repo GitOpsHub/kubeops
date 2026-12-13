@@ -114,6 +114,11 @@ func (s *Service) initialize(ctx context.Context) error {
 }
 
 func (s *Service) schedule(ctx context.Context) {
+	defer func() {
+		if r := recover(); r != nil {
+			slog.Error("syncer schedule panicked", "panic", r)
+		}
+	}()
 	ticker := time.NewTicker(s.interval)
 	defer ticker.Stop()
 	for {
@@ -245,6 +250,11 @@ func (s *Service) syncEach(ctx context.Context, sourceIDs []string, trigger stri
 }
 
 func (s *Service) work(ctx context.Context, worker int) {
+	defer func() {
+		if r := recover(); r != nil {
+			slog.Error("syncer worker panicked", "worker", worker, "panic", r)
+		}
+	}()
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for {
@@ -284,11 +294,13 @@ func (s *Service) runNext(ctx context.Context, worker int) error {
 
 func sanitizeError(err error) string {
 	message := strings.Join(strings.Fields(err.Error()), " ")
-	if len(message) > 500 {
-		message = message[:500]
+	runes := []rune(message)
+	if len(runes) > 500 {
+		message = string(runes[:500])
 	}
 	for _, marker := range []string{"password=", "token=", "secret="} {
-		if index := strings.Index(strings.ToLower(message), marker); index >= 0 {
+		lower := strings.ToLower(message)
+		if index := strings.Index(lower, marker); index >= 0 && index <= len(message) {
 			message = message[:index] + marker + "[redacted]"
 		}
 	}

@@ -62,25 +62,27 @@ export function usePolledResource<T>(
     if (!enabled) return
     let disposed = false
     let inFlight = 0
+    let latestSeq = 0
     let failures = 0
     let ticksToSkip = 0
     let lastSuccess = 0
     const controllers = new Set<AbortController>()
 
     const run = async () => {
+      const seq = ++latestSeq
       const controller = new AbortController()
       controllers.add(controller)
       inFlight += 1
       setPending((count) => count + 1)
       try {
         const data = await load(controller.signal)
-        if (disposed) return
+        if (disposed || seq !== latestSeq) return
         failures = 0
         ticksToSkip = 0
         lastSuccess = Date.now()
         setState({ data, error: null, lastUpdated: lastSuccess })
       } catch (error) {
-        if (disposed || isAbortError(error)) return
+        if (disposed || isAbortError(error) || seq !== latestSeq) return
         failures += 1
         ticksToSkip = Math.min(maxBackoffTicks, 2 ** (failures - 1) - 1)
         setState((current) => ({

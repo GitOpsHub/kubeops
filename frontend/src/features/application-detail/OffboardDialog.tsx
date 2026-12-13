@@ -9,6 +9,7 @@ type Props = {
   record: ApplicationOnboarding
   open: boolean
   submitting: boolean
+  error?: string | null
   onClose: () => void
   onConfirm: () => void
 }
@@ -18,7 +19,7 @@ type Props = {
  * where, what survives it, and a typed confirmation — the same guard Argo CD
  * puts on deleting an application — so the destructive click is deliberate.
  */
-export function OffboardDialog({ record, open, submitting, onClose, onConfirm }: Props) {
+export function OffboardDialog({ record, open, submitting, error, onClose, onConfirm }: Props) {
   const [confirmation, setConfirmation] = useState('')
   const armed = confirmation.trim() === record.name
 
@@ -89,6 +90,11 @@ export function OffboardDialog({ record, open, submitting, onClose, onConfirm }:
             onChange={(event) => setConfirmation(event.target.value)}
           />
         </label>
+        {error && (
+          <p className="field-error" role="alert">
+            {error}
+          </p>
+        )}
       </div>
 
       <footer className="dialog-footer">
