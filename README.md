@@ -87,6 +87,65 @@ The root `.env`, `config/cloud-sources.yaml`, and `config/argo-targets.yaml`
 are ignored. Only variables prefixed with `VITE_` are exposed to browser code;
 never place secrets in them.
 
+## UI
+
+The frontend is a React single-page app in `frontend/`, built with Vite and no
+component library beyond Radix primitives for dialogs and menus.
+
+**Design tokens and themes.** Every colour, space, radius, shadow, and duration
+is a custom property in `frontend/src/styles/tokens.css`. Colours are
+`light-dark()` pairs, so a theme is only a `color-scheme` switch: the theme menu
+in the header offers light, dark, or system, stored under `kubeops-theme` and
+applied before first paint. Status colours come in roles (`--ok-*`, `--warn-*`,
+`--err-*`, `--info-*`, `--idle-*`) rather than raw hues. `styles/guards.test.ts`
+fails on a raw colour outside the token sheet or a breakpoint other than 640,
+960, or 1280 px, and `styles/tokens.contrast.test.ts` holds text roles to
+4.5:1 and marks, control edges, the focus ring, and chart series to 3:1 in both
+themes. Inter and JetBrains Mono are bundled with `@fontsource-variable`, so no
+font request leaves the app.
+
+**Components.** Shared primitives live in `frontend/src/components/ui/`
+(buttons, fields, dialogs and sheets, toasts, tabs, data tables, pagination,
+status badges and dots, empty, loading, and error states). Icons are re-exported
+by semantic name from `components/icons.ts`; features never import
+`lucide-react` directly. Argo CD links use a neutral Git-reconcile glyph
+(`ArgoIcon`), not the Argo project's logo.
+
+**Charts.** The Overview's sparklines, donut, stacked bars, and time series are
+hand-built SVG in `components/charts/`, each with a hidden data table for
+screen readers and keyboard-reachable points. Series take the categorical
+tokens `--chart-1`…`--chart-6` in order; the palette is stepped separately for
+each theme and checked for colour-vision separation. Status meaning
+(succeeded, failed) always uses the status roles instead.
+
+**Log viewer.** `features/log-viewer/` streams pod logs through the API in a
+virtualised list that keeps up to 10,000 lines. It follows the tail, pauses,
+wraps, filters by level, searches (plain, case-sensitive, regex, or on the
+server), merges replicas with a pod column, reads the previous crashed
+container, and downloads or copies what is shown. It opens as a sheet beside a
+resource or full screen at `/applications/{id}/logs`, whose URL carries the
+target, resource, and container.
+
+**Application detail and the Argo CD console.** An application's page has
+tabs for Kubernetes resources (a tree graph with pan and zoom, or a list),
+Sync (the current or last operation, phase by phase), Logs, Events, History
+(values revisions with diffs and rollback), Chart & values, and Timeline.
+Rollback and terminate appear only when the API reports
+`capabilities.consoleMutations` (see [Argo CD console](#argo-cd-console)).
+
+**Keyboard.** <kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>K</kbd> opens the command
+palette: go to any page, application, or cluster, switch theme, or sync
+sources. Tabs, toggle groups, and chart points move with the arrow keys; in
+the log viewer <kbd>End</kbd> resumes following and <kbd>Home</kbd> jumps to the
+oldest line; the resource graph zooms with <kbd>+</kbd>, <kbd>-</kbd>, and
+<kbd>0</kbd> to fit.
+
+**Accessibility.** `src/a11y.test.tsx` runs axe on every route in both themes,
+the onboarding wizard's steps, and each detail tab. Motion is limited to
+opacity and transform, nothing animates on a poll refresh, and
+`prefers-reduced-motion` and forced colours are respected. On phones every
+control is at least 32 px tall and tables scroll inside their card.
+
 ## Vercel deployment
 
 The frontend and backend deploy as separate Vercel projects from this monorepo.
@@ -341,11 +400,27 @@ values history through scoped `/api/application-onboardings/{id}/…` endpoints,
 never through the `/argo` proxy. Status responses carry no chart or values
 repository URLs, and Argo CD and GitHub error bodies are never passed through.
 
+Because the API has no authentication, values reads are redacted.
+`…/revisions/{sha}/values` only serves commits from the release values file's
+own recent history (anything else is `404`), and replaces secret-looking
+values with `<redacted>` before they leave the server: values under keys such
+as `password`, `token`, `apiKey`, `secret`, `auth`, or `cert` (and everything
+nested below them), `env` entries whose `name` looks like a secret, URLs with
+embedded credentials, and embedded config files containing a secret-looking
+assignment. The response's `redactedKeys` lists their paths, and a file that is
+not valid YAML is withheld entirely (`redactedKeys: ["*"]`). Keep real secrets
+out of values files regardless: the values repository itself is not redacted.
+
 Rollback is a GitOps revert: KubeOps commits the release-scoped
 `{environment}/{region}/values.yaml` as it was at the chosen commit and then
 syncs, exactly as scaling does. Argo CD's own rollback cannot be used because
 the generated Applications sync automatically with self-heal. The chart
-revision and the shared root `values.yaml` are not rolled back.
+revision and the shared root `values.yaml` are not rolled back. If the values
+file changes on the branch mid-rollback, GitHub refuses the commit and the
+API answers `409`. If the commit lands but recording it or starting the sync
+fails, the error response names the commit in `valuesCommitSha`, the audit
+trail still records the rollback, and Argo CD's automated sync deploys it
+anyway.
 
 `ONBOARDING_CONSOLE_MUTATIONS` (default `true`) enables the console's
 rollback and terminate-operation actions. The API has no authentication, and
@@ -354,7 +429,10 @@ keep the read-only console. Disabled actions answer `403`, and
 `GET /api/application-onboardings/defaults` reports
 `capabilities.consoleMutations` so the UI hides them. Every console mutation
 that takes a body requires `Content-Type: application/json`, which forces a
-CORS preflight, and caps the body at 4 KiB.
+CORS preflight for a cross-origin request with a body, and caps the body at
+4 KiB. This is not CSRF protection: a bodyless `POST` (a default sync, an
+offboard) needs no preflight, so any site a user visits can still trigger
+one, as it always could without authentication.
 
 ## Inventory API
 
@@ -377,7 +455,8 @@ CORS preflight, and caps the body at 4 KiB.
   `…/resources/containers` — per-target Argo CD status, events, log stream, and containers
 - `DELETE /api/application-onboardings/{id}/targets/{targetId}/operation` — terminate a running sync
 - `GET /api/application-onboardings/{id}/operations` — audit trail of syncs, dry runs, rollbacks,
-  terminations, scaling, and offboarding requested through KubeOps
+  terminations, scaling, and offboarding requested through KubeOps; `result` is `failed` for
+  server-side failures (5xx), and requests rejected as invalid (4xx) are not recorded
 - `POST /api/application-onboardings/{id}/offboard` — remove every target from its cluster while preserving GitHub values
 - `GET /api/application-onboardings` — page, search, and filter onboarded applications with
   `page`, `pageSize`, `search` (case-insensitive over name and namespace), and `status`

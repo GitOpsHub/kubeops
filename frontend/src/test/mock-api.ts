@@ -1,5 +1,15 @@
 import { vi } from 'vitest'
+import type {
+  ApplicationOperation,
+  ArgoAppStatus,
+  ArgoOperation,
+  KubeEvent,
+  ValuesRevision,
+} from '../api/argo'
 import type { CloudSource, Cluster, SyncRun } from '../api/inventory'
+import type { Overview } from '../api/overview'
+import { defaultAutoSyncIntervalMs } from '../hooks/useAutoSync'
+import { staleAfterMs } from '../lib/providers'
 import type {
   ApplicationDeployment,
   ApplicationOnboarding,
@@ -83,6 +93,25 @@ export type MockState = {
   syncError: string | null
   /** How many times the shell asked for an automatic refresh. */
   autoSyncCalls: number
+  // Argo console. Statuses are keyed by target ID; a target without one
+  // reports its record's sync and health with no operation.
+  argoStatuses: Record<string, ArgoAppStatus>
+  targetEvents: Record<string, KubeEvent[]>
+  /** Commits for the values file; `revisionsStatus` other than 200 fails the list. */
+  revisions: ValuesRevision[]
+  revisionsStatus: number
+  /** Values file content by commit SHA. */
+  revisionValues: Record<string, string>
+  /** Redacted keys the server reports for a commit's values; none by default. */
+  revisionRedactedKeys: Record<string, string[]>
+  operations: ApplicationOperation[]
+  consoleMutations: boolean
+  /** Each sync request's parsed body, or null when it was sent without one. */
+  syncRequests: (Record<string, unknown> | null)[]
+  terminatedTargets: string[]
+  rollbacks: string[]
+  /** When set, a rollback answers with this status and body instead of succeeding. */
+  rollbackFailure: { status: number; body: Record<string, unknown> } | null
 }
 
 export function buildResource(overrides: Partial<ResourceNode> = {}): ResourceNode {
@@ -122,6 +151,18 @@ export function mockAPI(initial: Partial<MockState> = {}) {
     syncedSources: [],
     syncError: initial.syncError ?? null,
     autoSyncCalls: 0,
+    argoStatuses: initial.argoStatuses ?? {},
+    targetEvents: initial.targetEvents ?? {},
+    revisions: initial.revisions ?? [],
+    revisionsStatus: initial.revisionsStatus ?? 200,
+    revisionValues: initial.revisionValues ?? {},
+    revisionRedactedKeys: initial.revisionRedactedKeys ?? {},
+    operations: initial.operations ?? [],
+    consoleMutations: initial.consoleMutations ?? true,
+    syncRequests: [],
+    terminatedTargets: [],
+    rollbacks: [],
+    rollbackFailure: initial.rollbackFailure ?? null,
   }
 
   const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (request, init) => {
@@ -132,7 +173,9 @@ export function mockAPI(initial: Partial<MockState> = {}) {
     const resourceRoute = path.match(
       /^\/application-onboardings\/([^/]+)\/targets\/([^/]+)\/resources(\/manifest)?$/,
     )
-    if (path.endsWith('/resources/logs')) {
+    // Log viewer: the stream (at its current path and the old alias) and the
+    // container list it picks from. Two lines, then the stream closes.
+    if (/\/targets\/[^/]+\/(resources\/)?logs$/.test(path)) {
       return new Response(
         [
           JSON.stringify({
@@ -148,6 +191,15 @@ export function mockAPI(initial: Partial<MockState> = {}) {
         ].join('\n') + '\n',
         { headers: { 'Content-Type': 'application/x-ndjson' } },
       )
+    }
+    if (path.endsWith('/resources/containers')) {
+      const kind = (query.get('kind') ?? '').toLowerCase()
+      const loggable = ['pod', 'deployment', 'statefulset', 'daemonset', 'replicaset', 'job']
+      return Response.json({
+        items: loggable.includes(kind)
+          ? [{ name: 'app', image: 'registry.example.test/payments-api:2.4.1', init: false }]
+          : [],
+      })
     }
     if (resourceRoute) {
       const [, , , manifestSuffix] = resourceRoute
@@ -210,6 +262,9 @@ export function mockAPI(initial: Partial<MockState> = {}) {
         valuesYaml: 'replicaCount: 2\nimage:\n  repository: nginx\n',
         valuesRepositoryBaseUrl: 'https://github.com/GitOpsHub',
         valuesRevision: 'main',
+        environments: ['dev', 'qa', 'prod'],
+        regions: ['us-east-1', 'us-east-2'],
+        capabilities: { consoleMutations: state.consoleMutations },
       })
     }
 
@@ -233,6 +288,98 @@ export function mockAPI(initial: Partial<MockState> = {}) {
         page,
         pageSize,
       })
+    }
+
+    // Argo console: per-target status, events, and terminate; per-release
+    // values history, rollback, and the operations audit. Mirrors the
+    // backend's contract closely enough for the UI's branches (409, 422).
+    const consoleTargetMatch = path.match(
+      /^\/application-onboardings\/([^/]+)\/targets\/([^/]+)\/(argo|events|operation)$/,
+    )
+    if (consoleTargetMatch) {
+      const [, , rawTargetId, endpoint] = consoleTargetMatch
+      const targetId = decodeURIComponent(rawTargetId)
+      const target = state.applications
+        .flatMap((item) => item.targets)
+        .find((item) => item.id === targetId)
+      if (!target) return Response.json({ error: 'deployment target not found' }, { status: 404 })
+      if (endpoint === 'argo') {
+        return Response.json(state.argoStatuses[targetId] ?? buildArgoStatus(target))
+      }
+      if (endpoint === 'events') {
+        const uid = query.get('uid')
+        const kind = query.get('kind')
+        const name = query.get('name')
+        return Response.json({
+          items: (state.targetEvents[targetId] ?? []).filter(
+            (event) =>
+              (!uid || event.object.uid === uid) &&
+              (!kind || event.object.kind === kind) &&
+              (!name || event.object.name === name),
+          ),
+        })
+      }
+      if (init?.method === 'DELETE') {
+        if (!state.consoleMutations) {
+          return Response.json({ error: 'console mutations are disabled' }, { status: 403 })
+        }
+        const running = state.argoStatuses[targetId]?.operation
+        if (!running || !['Running', 'Terminating'].includes(running.phase)) {
+          return Response.json({ error: 'no sync operation is in progress' }, { status: 409 })
+        }
+        state.terminatedTargets.push(targetId)
+        running.phase = 'Terminating'
+        return new Response(null, { status: 204 })
+      }
+    }
+    const consoleReleaseMatch = path.match(
+      /^\/application-onboardings\/([^/]+)\/(revisions|rollback|operations)(?:\/([^/]+)\/values)?$/,
+    )
+    if (consoleReleaseMatch) {
+      const [, rawId, endpoint, sha] = consoleReleaseMatch
+      const found = state.applications.find((item) => item.id === decodeURIComponent(rawId))
+      if (endpoint === 'operations') {
+        return Response.json({ items: found ? state.operations : [] })
+      }
+      if (!found)
+        return Response.json({ error: 'application onboarding not found' }, { status: 404 })
+      if (state.revisionsStatus !== 200) {
+        return Response.json(
+          { error: 'the values repository is not configured' },
+          { status: state.revisionsStatus },
+        )
+      }
+      const valuesPath = `${found.environment}/${found.region}/values.yaml`
+      if (endpoint === 'revisions' && sha) {
+        const valuesYaml = state.revisionValues[sha]
+        if (valuesYaml === undefined) {
+          return Response.json({ error: 'no values file at that commit' }, { status: 404 })
+        }
+        return Response.json({
+          sha,
+          path: valuesPath,
+          valuesYaml,
+          redactedKeys: state.revisionRedactedKeys[sha] ?? [],
+        })
+      }
+      if (endpoint === 'revisions') {
+        return Response.json({ path: valuesPath, branch: 'main', items: state.revisions })
+      }
+      if (init?.method === 'POST') {
+        if (!state.consoleMutations) {
+          return Response.json({ error: 'console mutations are disabled' }, { status: 403 })
+        }
+        const { commitSha } = JSON.parse(String(init.body)) as { commitSha: string }
+        state.rollbacks.push(commitSha)
+        if (state.rollbackFailure) {
+          return Response.json(state.rollbackFailure.body, {
+            status: state.rollbackFailure.status,
+          })
+        }
+        found.valuesCommitSha = `rollback-of-${commitSha}`
+        found.status = 'progressing'
+        return Response.json(found)
+      }
     }
 
     const applicationScaleMatch = path.match(/^\/application-onboardings\/([^/]+)\/scale$/)
@@ -262,6 +409,12 @@ export function mockAPI(initial: Partial<MockState> = {}) {
         return Response.json({ error: 'application onboarding not found' }, { status: 404 })
       }
       const offboard = lifecycleMatch[2] === 'offboard'
+      if (!offboard) {
+        // Sync takes an optional options body; a dry run changes nothing.
+        const body = init.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : null
+        state.syncRequests.push(body)
+        if (body?.dryRun) return Response.json(found)
+      }
       found.status = offboard ? 'offboarded' : 'progressing'
       found.targets = found.targets.map((target) => ({
         ...target,
@@ -345,11 +498,31 @@ export function mockAPI(initial: Partial<MockState> = {}) {
       const pageSize = Number(query.get('pageSize') ?? '25')
       const provider = query.get('provider')
       const search = (query.get('search') ?? '').toLowerCase()
+      // Source, status, removed, and sort mirror the API's filter and
+      // whitelisted ORDER BY (NULLs last, id as the tiebreak).
+      const source = query.get('source')
+      const status = query.get('status')
+      const includeRemoved = query.get('includeRemoved') === 'true'
+      const sort = query.get('sort') as keyof typeof clusterSortKeys | null
+      const descending = query.get('order') === 'desc'
       const matched = state.clusters.filter(
         (item) =>
           (!provider || item.provider === provider) &&
-          (!search || item.name.toLowerCase().includes(search)),
+          (!search || item.name.toLowerCase().includes(search)) &&
+          (!source || item.sourceId === source) &&
+          (!status || item.status === status) &&
+          (includeRemoved || !item.removedAt),
       )
+      if (sort && clusterSortKeys[sort]) {
+        const value = clusterSortKeys[sort]
+        matched.sort((left, right) => {
+          const a = value(left)
+          const b = value(right)
+          if (a === null || b === null) return a === b ? 0 : a === null ? 1 : -1
+          const order = a < b ? -1 : a > b ? 1 : left.id.localeCompare(right.id)
+          return descending ? -order : order
+        })
+      }
       return Response.json({
         items: matched
           .slice((page - 1) * pageSize, page * pageSize)
@@ -367,7 +540,20 @@ export function mockAPI(initial: Partial<MockState> = {}) {
     }
 
     if (path === '/sync-runs') {
-      return Response.json({ items: state.syncRuns })
+      const sourceId = query.get('sourceId')
+      const limit = Number(query.get('limit') ?? '50')
+      return Response.json({
+        items: state.syncRuns
+          .filter((run) => !sourceId || run.sourceId === sourceId)
+          .slice(0, limit),
+      })
+    }
+
+    // GET /overview — derived from the same mock state the list routes serve,
+    // following the backend's rules (store/overview.go), so a test that changes
+    // applications, sources, or runs sees the dashboard change with them.
+    if (path === '/overview') {
+      return Response.json(buildOverview(state))
     }
 
     if (path === '/cloud-sources/refresh' && init?.method === 'POST') {
@@ -396,6 +582,73 @@ export function mockAPI(initial: Partial<MockState> = {}) {
   })
 
   return { fetchMock, state }
+}
+
+const clusterSortKeys: Record<string, (cluster: Cluster) => string | number | null> = {
+  name: (cluster) => cluster.name,
+  provider: (cluster) => cluster.provider,
+  status: (cluster) => cluster.status,
+  version: (cluster) => cluster.kubernetesVersion || null,
+  nodes: (cluster) => cluster.nodeCount,
+  lastSeen: (cluster) => cluster.lastSeenAt,
+}
+
+/** A target's Argo CD state as `GET …/targets/:id/argo` reports it. */
+export function buildArgoStatus(
+  target: Pick<ApplicationDeployment, 'syncStatus' | 'healthStatus'> = buildTarget(),
+  overrides: Partial<ArgoAppStatus> = {},
+): ArgoAppStatus {
+  return {
+    sync: { status: target.syncStatus, revisions: ['1.2.3', 'commit-1'] },
+    health: { status: target.healthStatus },
+    operation: null,
+    history: [],
+    conditions: [],
+    images: [],
+    reconciledAt: timestamp,
+    ...overrides,
+  }
+}
+
+export function buildOperation(overrides: Partial<ArgoOperation> = {}): ArgoOperation {
+  return {
+    phase: 'Running',
+    message: 'waiting for completion of hook batch/Job/migrate',
+    startedAt: timestamp,
+    finishedAt: null,
+    retryCount: 0,
+    initiatedBy: { username: 'kubeops', automated: false },
+    dryRun: false,
+    prune: true,
+    revisions: ['1.2.3', 'abc1234def5678'],
+    resources: [],
+    ...overrides,
+  }
+}
+
+export function buildEvent(overrides: Partial<KubeEvent> = {}): KubeEvent {
+  return {
+    type: 'Normal',
+    reason: 'Scheduled',
+    message: 'Successfully assigned payments/payments-api-abc to node-1',
+    count: 1,
+    firstSeen: timestamp,
+    lastSeen: timestamp,
+    object: { kind: 'Pod', name: 'payments-api-abc', namespace: 'payments', uid: 'uid-pod' },
+    ...overrides,
+  }
+}
+
+export function buildRevision(overrides: Partial<ValuesRevision> = {}): ValuesRevision {
+  return {
+    sha: 'abc1234def5678',
+    message: 'Scale payments-api to 3 pods',
+    author: 'kubeops',
+    committedAt: timestamp,
+    url: 'https://github.com/GitOpsHub/payments-api/commit/abc1234def5678',
+    current: false,
+    ...overrides,
+  }
 }
 
 export function buildSyncRun(overrides: Partial<SyncRun> = {}): SyncRun {
@@ -472,5 +725,156 @@ export function buildCluster(status = 'active', overrides: Partial<Cluster> = {}
     updatedAt: timestamp,
     removedAt: null,
     ...overrides,
+  }
+}
+
+/**
+ * The `/overview` payload for a mock state. Provider counts come from the
+ * sources' `clusterCount`, as the Clusters page's provider buttons do, because
+ * the mock cluster list is only a sample of the fleet those counts describe.
+ */
+export function buildOverview(state: MockState, now = Date.now()): Overview {
+  const day = 24 * 60 * 60 * 1000
+  const dates = Array.from({ length: 14 }, (_, index) =>
+    new Date(now - (13 - index) * day).toISOString().slice(0, 10),
+  )
+  const enabledSources = state.sources.filter((source) => source.enabled)
+  const byProvider: Record<string, number> = {}
+  for (const source of enabledSources) {
+    byProvider[source.provider] = (byProvider[source.provider] ?? 0) + source.clusterCount
+  }
+  const clusterTotal = Object.values(byProvider).reduce((sum, count) => sum + count, 0)
+  const clusters = state.clusters
+    .filter((cluster) => !cluster.removedAt)
+    .map((cluster) =>
+      cluster.id === 'cluster-1' ? { ...cluster, status: state.clusterStatus } : cluster,
+    )
+  const byStatus: Record<string, number> = {}
+  for (const cluster of clusters) {
+    const status = cluster.status.toLowerCase()
+    byStatus[status] = (byStatus[status] ?? 0) + 1
+  }
+
+  const applications = state.applications.filter((item) => item.status !== 'offboarded')
+  const appStatus: Record<string, number> = {}
+  const byHealth: Record<string, number> = {}
+  const bySync: Record<string, number> = {}
+  let targetTotal = 0
+  for (const application of applications) {
+    appStatus[application.status] = (appStatus[application.status] ?? 0) + 1
+    for (const target of application.targets.filter((item) => item.status !== 'offboarded')) {
+      targetTotal += 1
+      byHealth[target.healthStatus] = (byHealth[target.healthStatus] ?? 0) + 1
+      bySync[target.syncStatus] = (bySync[target.syncStatus] ?? 0) + 1
+    }
+  }
+
+  const completedWithin = (run: SyncRun, ms: number) =>
+    run.completedAt !== null && now - new Date(run.completedAt).getTime() <= ms
+  const durations = (runs: SyncRun[]) =>
+    runs
+      .filter((run) => run.status === 'succeeded' && run.startedAt && run.completedAt)
+      .map((run) => new Date(run.completedAt!).getTime() - new Date(run.startedAt!).getTime())
+      .sort((left, right) => left - right)
+  const percentile = (sorted: number[], p: number) =>
+    sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(p * (sorted.length - 1)))] : null
+  const series14d = dates.map((date) => {
+    const runs = state.syncRuns.filter((run) => run.completedAt?.slice(0, 10) === date)
+    const sorted = durations(runs)
+    return {
+      date,
+      succeeded: runs.filter((run) => run.status === 'succeeded').length,
+      failed: runs.filter((run) => run.status === 'failed').length,
+      p50Ms: percentile(sorted, 0.5),
+      p95Ms: percentile(sorted, 0.95),
+    }
+  })
+
+  type Ranked = { severity: number; item: Overview['attention'][number] }
+  const ranked: Ranked[] = [
+    ...applications
+      .filter((item) => item.status === 'failed' || item.status === 'partial')
+      .map((item) => ({
+        severity: item.status === 'failed' ? 0 : 1,
+        item: {
+          kind: 'application' as const,
+          id: item.id,
+          name: item.name,
+          status: item.status,
+          message: item.targets.find((target) => target.status === 'failed' && target.message)
+            ?.message,
+          href: `/applications/${encodeURIComponent(item.id)}`,
+        },
+      })),
+    ...clusters
+      .filter((cluster) => ['failed', 'error', 'degraded'].includes(cluster.status))
+      .map((cluster) => ({
+        severity: cluster.status === 'degraded' ? 1 : 0,
+        item: {
+          kind: 'cluster' as const,
+          id: cluster.id,
+          name: cluster.name,
+          status: cluster.status,
+          message: `The provider reports this cluster as ${cluster.status}`,
+          href: `/clusters?${new URLSearchParams({ source: cluster.sourceId, status: cluster.status, search: cluster.name })}`,
+        },
+      })),
+    ...enabledSources
+      .filter(
+        (source) =>
+          source.lastSyncStatus === 'failed' ||
+          (source.lastSyncAt !== null &&
+            now - new Date(source.lastSyncAt).getTime() > staleAfterMs(defaultAutoSyncIntervalMs)),
+      )
+      .map((source) => ({
+        severity: source.lastSyncStatus === 'failed' ? 0 : 2,
+        item: {
+          kind: 'source' as const,
+          id: source.id,
+          name: source.name,
+          status: source.lastSyncStatus === 'failed' ? 'failed' : 'stale',
+          message:
+            source.lastSyncStatus === 'failed'
+              ? source.lastSyncError
+              : 'No successful sync in the last 11 minutes',
+          href: `/sources?source=${encodeURIComponent(source.id)}`,
+        },
+      })),
+  ]
+  const kindOrder = { application: 0, cluster: 1, source: 2 }
+  ranked.sort(
+    (left, right) =>
+      left.severity - right.severity ||
+      kindOrder[left.item.kind] - kindOrder[right.item.kind] ||
+      left.item.name.localeCompare(right.item.name),
+  )
+
+  return {
+    generatedAt: new Date(now).toISOString(),
+    clusters: {
+      total: clusterTotal,
+      byProvider,
+      byStatus,
+      series14d: dates.map((date) => ({ date, total: clusterTotal })),
+    },
+    applications: {
+      total: applications.length,
+      byStatus: appStatus,
+      targets: { total: targetTotal, byHealth, bySync },
+    },
+    syncRuns: {
+      last24h: {
+        succeeded: state.syncRuns.filter(
+          (run) => run.status === 'succeeded' && completedWithin(run, day),
+        ).length,
+        failed: state.syncRuns.filter((run) => run.status === 'failed' && completedWithin(run, day))
+          .length,
+        running: state.syncRuns.filter((run) => run.status === 'queued' || run.status === 'running')
+          .length,
+      },
+      series14d,
+      recent: state.syncRuns.slice(0, 10),
+    },
+    attention: ranked.slice(0, 20).map((entry) => entry.item),
   }
 }

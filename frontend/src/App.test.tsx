@@ -1,17 +1,8 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import App from './App'
+import { renderApp } from './test/render'
 import { buildApplication, mockAPI } from './test/mock-api'
-
-function renderApp(route = '/') {
-  return render(
-    <MemoryRouter initialEntries={[route]}>
-      <App />
-    </MemoryRouter>,
-  )
-}
 
 describe('App', () => {
   afterEach(() => {
@@ -195,6 +186,21 @@ describe('App', () => {
     expect(await screen.findByText(/Scaling workers to 5 nodes/)).toBeInTheDocument()
   })
 
+  it('rejects a node count outside the pool bounds', async () => {
+    mockAPI({ poolMaxCount: 10 })
+    renderApp('/clusters')
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('button', { name: /^prod-us-east/ }))
+    const desiredInput = await screen.findByRole('spinbutton', { name: 'Desired nodes' })
+    await user.clear(desiredInput)
+    await user.type(desiredInput, '50')
+    await user.click(screen.getByRole('button', { name: 'Review scale' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('between 1 and 10')
+    expect(screen.queryByRole('heading', { name: 'Scale workers?' })).not.toBeInTheDocument()
+  })
+
   it('scales a node pool that has no upper bound', async () => {
     mockAPI({ poolMaxCount: null })
     renderApp('/clusters')
@@ -278,7 +284,7 @@ describe('App', () => {
     ).toBeInTheDocument()
   })
 
-  it('switches the theme and remembers the choice', async () => {
+  it('switches the theme from the theme menu and remembers the choice', async () => {
     // This environment provides no localStorage, which is also why the hook
     // guards every access to it.
     const store = new Map<string, string>()
@@ -291,15 +297,25 @@ describe('App', () => {
     renderApp()
     const user = userEvent.setup()
 
-    // With no stored choice and no matchMedia, the hook resolves to light —
+    // With no stored choice and no matchMedia, "system" resolves to light —
     // the same answer as a browser reporting no dark preference.
     expect(document.documentElement.dataset.theme).toBe('light')
 
-    await user.click(await screen.findByRole('button', { name: 'Switch to dark theme' }))
+    await user.click(await screen.findByRole('button', { name: 'Theme' }))
+    await user.click(await screen.findByRole('menuitemradio', { name: 'Dark' }))
 
     expect(document.documentElement.dataset.theme).toBe('dark')
     expect(store.get('kubeops-theme')).toBe('dark')
-    expect(screen.getByRole('button', { name: 'Switch to light theme' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Theme' }))
+    expect(await screen.findByRole('menuitemradio', { name: 'Dark' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    )
+    await user.click(screen.getByRole('menuitemradio', { name: 'System' }))
+
+    expect(store.get('kubeops-theme')).toBe('system')
+    expect(document.documentElement.dataset.theme).toBe('light')
 
     vi.unstubAllGlobals()
   })

@@ -1,4 +1,4 @@
-import { apiUrl, ensureOk, request, requestVoid } from './client'
+import { request, requestVoid } from './client'
 import type { Cluster, ClusterPage } from './inventory'
 
 // Re-exported so callers that branch on a 404 keep one import site.
@@ -69,6 +69,11 @@ export type OnboardingDefaults = {
   valuesYaml: string
   valuesRepositoryBaseUrl: string
   valuesRevision: string
+  // The backend's validation lists, first entry the default. Optional because
+  // an older API omits them; callers fall back to the historical lists.
+  environments?: string[]
+  regions?: string[]
+  capabilities?: { consoleMutations: boolean }
 }
 
 export type ApplicationOnboardingPage = {
@@ -267,49 +272,8 @@ export type PodLogEntry = {
   podName?: string
   content?: string
   error?: string
-}
-
-/** Follows the backend's newline-delimited Pod log stream until it ends or the
- * caller aborts. Partial network chunks are buffered so one JSON entry is
- * never parsed before its newline arrives. */
-export async function streamPodLogs(
-  onboardingId: string,
-  targetId: string,
-  ref: ResourceRef,
-  onEntry: (entry: PodLogEntry) => void,
-  signal: AbortSignal,
-) {
-  const response = await ensureOk(
-    await fetch(apiUrl(`${resourcePath(onboardingId, targetId)}/logs?${resourceQuery(ref)}`), {
-      signal,
-    }),
-  )
-  if (!response.body) throw new Error('The Pod log stream is unavailable')
-
-  const reader = response.body.getReader()
-  const decoder = new TextDecoder()
-  let buffered = ''
-  const consume = (line: string) => {
-    if (!line.trim()) return
-    let entry: PodLogEntry
-    try {
-      entry = JSON.parse(line) as PodLogEntry
-    } catch {
-      throw new Error('Received malformed log entry from server')
-    }
-    if (entry.error) throw new Error(entry.error)
-    onEntry(entry)
-  }
-
-  while (true) {
-    const { done, value } = await reader.read()
-    buffered += decoder.decode(value, { stream: !done })
-    const lines = buffered.split('\n')
-    buffered = lines.pop() ?? ''
-    for (const line of lines) consume(line)
-    if (done) break
-  }
-  consume(buffered)
+  /** On an error line: the stream was cut short and resuming may continue it. */
+  retryable?: boolean
 }
 
 export function syncApplicationOnboarding(id: string) {

@@ -95,6 +95,41 @@ describe('usePolledResource', () => {
     expect(result.current.data).toBe('ok')
   })
 
+  it('reschedules on a new interval without refetching or resetting the backoff', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    let fail = false
+    const load = vi.fn(async () => {
+      if (fail) throw new Error('unreachable')
+      return 'ok'
+    })
+    const { result, rerender } = renderHook(
+      ({ intervalMs }) => usePolledResource(load, { intervalMs }),
+      { initialProps: { intervalMs: 10_000 } },
+    )
+    await flush()
+    expect(load).toHaveBeenCalledTimes(1)
+
+    // Switching cadence keeps the data and issues no request of its own.
+    rerender({ intervalMs: 1_000 })
+    expect(load).toHaveBeenCalledTimes(1)
+    expect(result.current.data).toBe('ok')
+    await act(async () => vi.advanceTimersByTime(1_000))
+    expect(load).toHaveBeenCalledTimes(2)
+
+    // Two failures leave one tick to skip; a cadence change must not forget it.
+    fail = true
+    await act(async () => vi.advanceTimersByTime(1_000))
+    await act(async () => vi.advanceTimersByTime(1_000))
+    expect(load).toHaveBeenCalledTimes(4)
+    rerender({ intervalMs: 2_000 })
+    expect(load).toHaveBeenCalledTimes(4)
+    await act(async () => vi.advanceTimersByTime(2_000))
+    expect(load).toHaveBeenCalledTimes(4)
+    await act(async () => vi.advanceTimersByTime(2_000))
+    expect(load).toHaveBeenCalledTimes(5)
+    expect(result.current.data).toBe('ok')
+  })
+
   it('pauses while the tab is hidden and catches up when it returns', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     const load = vi.fn(async () => 'data')
@@ -138,6 +173,70 @@ describe('usePolledResource', () => {
     value = 2
     await act(() => result.current.reload())
     expect(result.current.data).toBe(2)
+  })
+
+  it('ignores a response that lands after a newer reload', async () => {
+    // Deferred responses that ignore their abort signal, so only the request
+    // id can keep the older one from committing.
+    const pending: { resolve: (value: string) => void; reject: (error: Error) => void }[] = []
+    const load = vi.fn(
+      () =>
+        new Promise<string>((resolve, reject) => {
+          pending.push({ resolve, reject })
+        }),
+    )
+    const { result } = renderHook(() => usePolledResource(load))
+    await flush()
+    await act(async () => pending[0].resolve('initial'))
+    expect(result.current.data).toBe('initial')
+
+    // A poll is in flight when the caller reloads.
+    let reloaded: Promise<void> = Promise.resolve()
+    act(() => void result.current.reload())
+    act(() => {
+      reloaded = result.current.reload()
+    })
+    expect(load).toHaveBeenCalledTimes(3)
+
+    await act(async () => pending[2].resolve('after reload'))
+    await act(() => reloaded)
+    expect(result.current.data).toBe('after reload')
+
+    await act(async () => pending[1].resolve('before reload'))
+    expect(result.current.data).toBe('after reload')
+    expect(result.current.refreshing).toBe(false)
+
+    // A superseded request's failure is not the resource's error either.
+    act(() => void result.current.reload())
+    act(() => void result.current.reload())
+    await act(async () => pending[4].resolve('latest'))
+    await act(async () => pending[3].reject(new Error('late failure')))
+    expect(result.current.data).toBe('latest')
+    expect(result.current.error).toBeNull()
+  })
+
+  it('aborts the in-flight request when reloaded', async () => {
+    const signals: AbortSignal[] = []
+    const load = vi.fn((signal: AbortSignal) => {
+      signals.push(signal)
+      return new Promise<string>((resolve, reject) => {
+        signal.addEventListener('abort', () =>
+          reject(new DOMException('The operation was aborted.', 'AbortError')),
+        )
+        if (signals.length > 1) resolve(`response ${signals.length}`)
+      })
+    })
+    const { result } = renderHook(() => usePolledResource(load))
+    await flush()
+    expect(result.current.loading).toBe(true)
+
+    await act(() => result.current.reload())
+    expect(signals[0].aborted).toBe(true)
+    expect(signals[1].aborted).toBe(false)
+    expect(result.current.data).toBe('response 2')
+    expect(result.current.error).toBeNull()
+    expect(result.current.loading).toBe(false)
+    expect(result.current.refreshing).toBe(false)
   })
 
   it('fetches nothing while disabled', () => {

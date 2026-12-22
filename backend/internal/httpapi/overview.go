@@ -12,7 +12,7 @@ func (api *API) overview(w http.ResponseWriter, r *http.Request) {
 	// Application status is only as fresh as the last reconcile; without
 	// background workers nothing else refreshes it before this read.
 	api.reconcileApplications(r.Context())
-	stats, err := api.store.Overview(r.Context(), api.configuredSourceIDs())
+	stats, err := api.store.Overview(r.Context(), api.configuredSourceIDs(), api.config.SyncInterval)
 	if err != nil {
 		if aborted(r) {
 			return

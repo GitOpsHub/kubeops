@@ -37,7 +37,8 @@ export function failedTargetReasons(targets: ApplicationDeployment[]) {
   return targets
     .filter((target) => target.status === 'failed')
     .map((target) => {
-      const cluster = target.clusterName.trim() || target.argoApplication.trim() || 'unknown cluster'
+      const cluster =
+        target.clusterName.trim() || target.argoApplication.trim() || 'unknown cluster'
       const reason = (target.message ?? '').trim().replace(/\.$/, '')
       return reason ? `${cluster}: ${reason}` : cluster
     })

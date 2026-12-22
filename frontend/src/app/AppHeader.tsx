@@ -1,29 +1,35 @@
 import { Link, useLocation } from 'react-router-dom'
 import type { SyncRun } from '../api/inventory'
+import { ChevronRightIcon, MenuIcon, SearchIcon } from '../components/icons'
 import { Button } from '../components/ui/Button'
-import { relativeTime } from '../lib/format'
+import { Kbd } from '../components/ui/Kbd'
+import { modifierKeyLabel } from '../hooks/useHotkey'
 import { breadcrumbsFor } from './navigation'
-import { MenuIcon } from './nav-icons'
+import { SyncStatusMenu } from './SyncStatusMenu'
+import { ThemeMenu } from './ThemeMenu'
 
 type Props = {
   applicationName?: string
-  latestRun: SyncRun | null
+  runs: SyncRun[]
   syncing: boolean
+  syncIntervalMs: number
+  syncUnavailable: boolean
   onOpenNavigation: () => void
+  onOpenCommandPalette: () => void
 }
 
-function headerSyncLabel(run: SyncRun | null, syncing: boolean) {
-  if (syncing) return 'Syncing…'
-  if (!run) return 'No sync yet'
-  const when = relativeTime(run.completedAt ?? run.queuedAt)
-  if (run.status === 'failed') return `Sync failed ${when}`
-  if (run.status !== 'succeeded') return `Sync ${run.status}`
-  return `Synced ${when}`
-}
-
-export function AppHeader({ applicationName, latestRun, syncing, onOpenNavigation }: Props) {
+export function AppHeader({
+  applicationName,
+  runs,
+  syncing,
+  syncIntervalMs,
+  syncUnavailable,
+  onOpenNavigation,
+  onOpenCommandPalette,
+}: Props) {
   const { pathname } = useLocation()
   const crumbs = breadcrumbsFor(pathname, applicationName)
+  const modifier = modifierKeyLabel()
 
   return (
     <header className="app-header">
@@ -43,6 +49,7 @@ export function AppHeader({ applicationName, latestRun, syncing, onOpenNavigatio
             const last = index === crumbs.length - 1
             return (
               <li key={`${crumb.label}-${index}`}>
+                {index > 0 && <ChevronRightIcon className="breadcrumb-separator" />}
                 {crumb.to && !last ? (
                   <Link to={crumb.to}>{crumb.label}</Link>
                 ) : (
@@ -56,13 +63,29 @@ export function AppHeader({ applicationName, latestRun, syncing, onOpenNavigatio
         </ol>
       </nav>
 
-      <Link className="app-header-sync" to="/sources" title="Cloud source sync activity">
-        <span
-          className={`sync-dot sync-dot--${syncing ? 'running' : (latestRun?.status ?? 'idle')}`}
-          aria-hidden="true"
+      <div className="app-header-actions">
+        <button
+          type="button"
+          className="command-trigger"
+          onClick={onOpenCommandPalette}
+          aria-haspopup="dialog"
+          aria-keyshortcuts="Meta+K Control+K"
+        >
+          <SearchIcon className="command-trigger-icon" />
+          <span className="command-trigger-label">Search…</span>
+          <span className="command-trigger-keys" aria-hidden="true">
+            <Kbd>{modifier}</Kbd>
+            <Kbd>K</Kbd>
+          </span>
+        </button>
+        <SyncStatusMenu
+          runs={runs}
+          unavailable={syncUnavailable}
+          syncing={syncing}
+          syncIntervalMs={syncIntervalMs}
         />
-        {headerSyncLabel(latestRun, syncing)}
-      </Link>
+        <ThemeMenu />
+      </div>
     </header>
   )
 }

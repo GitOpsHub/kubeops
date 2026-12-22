@@ -1,11 +1,9 @@
 import type { SyncRun } from '../api/inventory'
+import { StatusDot } from '../components/ui/StatusDot'
+import { useNow } from '../hooks/useNow'
+import { syncRunLabel } from '../lib/app-shell'
 import { relativeTime } from '../lib/format'
 import { syncTriggerLabel } from '../lib/providers'
-
-function statusLabel(run: SyncRun | null) {
-  if (!run) return 'Awaiting sync'
-  return run.status === 'succeeded' ? 'Synced' : `Sync ${run.status}`
-}
 
 type Props = {
   run: SyncRun | null
@@ -20,19 +18,28 @@ type Props = {
  * would otherwise talk over whatever the operator is doing.
  */
 export function SyncReadout({ run, unavailable, syncing = false }: Props) {
-  const tone = syncing ? 'running' : unavailable ? 'idle' : (run?.status ?? 'idle')
+  const now = useNow()
   const title = syncing
     ? 'Syncing sources…'
     : unavailable && !run
       ? 'Sync status unavailable'
-      : statusLabel(run)
+      : syncRunLabel(run)
   return (
-    <div className="sync-readout" title={run ? `${run.sourceName} · ${syncTriggerLabel(run.trigger)}` : undefined}>
-      <span className={`sync-dot sync-dot--${tone}`} aria-hidden="true" />
+    <div
+      className="sync-readout"
+      title={run ? `${run.sourceName} · ${syncTriggerLabel(run.trigger)}` : undefined}
+    >
+      <StatusDot
+        domain="run"
+        status={syncing ? 'running' : unavailable ? null : run?.status}
+        className="sync-dot"
+      />
       <div className="sync-readout-copy">
         <strong>{title}</strong>
-        <span>
-          {run ? relativeTime(run.completedAt ?? run.queuedAt) : 'No activity yet'} · auto-sync on
+        <span className="num">
+          {run
+            ? `${run.sourceName} · ${relativeTime(run.completedAt ?? run.queuedAt, now)}`
+            : 'No activity yet'}
         </span>
       </div>
     </div>

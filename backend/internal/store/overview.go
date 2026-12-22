@@ -11,9 +11,13 @@ import (
 	"github.com/GitOpsHub/kubeops/backend/internal/model"
 )
 
-// SourceStaleAfter matches the UI's staleness threshold for a source whose
-// last successful sync is too old to trust (frontend/src/lib/providers.ts).
-const SourceStaleAfter = 11 * time.Minute
+// SourceStaleAfter is how old a source's last sync may be before it is no
+// longer trusted: two missed syncs, plus a minute of slack for the sync itself.
+// It must match staleAfterMs in frontend/src/lib/providers.ts, or the overview
+// and the inventory pages would disagree about the same source.
+func SourceStaleAfter(syncInterval time.Duration) time.Duration {
+	return 2*syncInterval + time.Minute
+}
 
 const (
 	overviewRecentRuns   = 10
@@ -35,8 +39,9 @@ const overviewDays = `
 // Overview aggregates the dashboard. sourceIDs scopes clusters, sources, and
 // sync runs the same way model.ClusterFilter.SourceIDs does: nil disables
 // scoping and an empty slice matches nothing. Applications are not scoped,
-// matching the application list endpoint.
-func (s *Store) Overview(ctx context.Context, sourceIDs []string) (model.OverviewStats, error) {
+// matching the application list endpoint. syncInterval is how often sources are
+// due, which decides when one counts as stale.
+func (s *Store) Overview(ctx context.Context, sourceIDs []string, syncInterval time.Duration) (model.OverviewStats, error) {
 	stats := model.OverviewStats{
 		GeneratedAt: time.Now().UTC(),
 		Clusters: model.OverviewClusters{
@@ -50,7 +55,10 @@ func (s *Store) Overview(ctx context.Context, sourceIDs []string) (model.Overvie
 		Attention: []model.AttentionItem{},
 	}
 	steps := []func(context.Context, []string, *model.OverviewStats) error{
-		s.overviewClusters, s.overviewApplications, s.overviewSyncRuns, s.overviewAttention,
+		s.overviewClusters, s.overviewApplications, s.overviewSyncRuns,
+		func(ctx context.Context, sourceIDs []string, stats *model.OverviewStats) error {
+			return s.overviewAttention(ctx, sourceIDs, SourceStaleAfter(syncInterval), stats)
+		},
 	}
 	for _, step := range steps {
 		if err := step(ctx, sourceIDs, &stats); err != nil {
@@ -244,7 +252,7 @@ func roundedMillis(value *float64) *int64 {
 // overviewAttention lists what an operator should look at, worst first:
 // failures before degraded or partial states before stale sources. Each group
 // is capped in SQL so one noisy category cannot hide the others entirely.
-func (s *Store) overviewAttention(ctx context.Context, sourceIDs []string, stats *model.OverviewStats) error {
+func (s *Store) overviewAttention(ctx context.Context, sourceIDs []string, staleAfter time.Duration, stats *model.OverviewStats) error {
 	type ranked struct {
 		severity int
 		item     model.AttentionItem
@@ -322,7 +330,7 @@ func (s *Store) overviewAttention(ctx context.Context, sourceIDs []string, stats
 		  AND (last_sync_status = 'failed'
 		    OR (last_sync_at IS NOT NULL AND last_sync_at < NOW() - make_interval(secs => $2)))
 		ORDER BY last_sync_at NULLS FIRST
-		LIMIT $3`, sourceIDs, SourceStaleAfter.Seconds(), overviewAttentionMax)
+		LIMIT $3`, sourceIDs, staleAfter.Seconds(), overviewAttentionMax)
 	if err != nil {
 		return fmt.Errorf("list sources needing attention: %w", err)
 	}
@@ -343,7 +351,7 @@ func (s *Store) overviewAttention(ctx context.Context, sourceIDs []string, stats
 		} else {
 			item.Status = "stale"
 			item.Message = fmt.Sprintf(
-				"No successful sync in the last %d minutes", int(SourceStaleAfter.Minutes()),
+				"No successful sync in the last %d minutes", int(staleAfter.Minutes()),
 			)
 		}
 		items = append(items, ranked{severity, item})

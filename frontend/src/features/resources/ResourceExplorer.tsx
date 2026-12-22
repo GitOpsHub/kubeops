@@ -11,11 +11,12 @@ import { EmptyState } from '../../components/ui/EmptyState'
 import { RefreshIndicator } from '../../components/ui/RefreshIndicator'
 import { SegmentedControl } from '../../components/ui/SegmentedControl'
 import { Skeleton } from '../../components/ui/Skeleton'
+import { useToast } from '../../components/ui/toast-context'
+import { LogsSheet } from '../log-viewer/LogsSheet'
 import { usePolledResource } from '../../hooks/usePolledResource'
 import { useStoredPreference } from '../../hooks/useStoredPreference'
 import { buildResourceTree } from '../../lib/resource-tree'
 import { DeleteResourceDialog } from './DeleteResourceDialog'
-import { PodLogsModal } from './PodLogsModal'
 import { ResourceGraph } from './ResourceGraph'
 import { ResourceManifestModal } from './ResourceManifestModal'
 import { ResourceTable } from './ResourceTable'
@@ -30,6 +31,8 @@ type View = 'graph' | 'list'
 type Props = {
   onboardingId: string
   target: ApplicationDeployment
+  /** A sync is running on this target: the graph's edges flow until it ends. */
+  operationRunning?: boolean
 }
 
 /**
@@ -37,14 +40,13 @@ type Props = {
  * selected resource, deletion, and the view toggle. The two views are purely
  * presentational so they cannot drift on behaviour.
  */
-export function ResourceExplorer({ onboardingId, target }: Props) {
+export function ResourceExplorer({ onboardingId, target, operationRunning = false }: Props) {
   const [view, setView] = useStoredPreference<View>(viewStorageKey, 'graph')
   const [selected, setSelected] = useState<ResourceNode | null>(null)
   const [pendingDelete, setPendingDelete] = useState<ResourceNode | null>(null)
   const [logNode, setLogNode] = useState<ResourceNode | null>(null)
   const [deleting, setDeleting] = useState(false)
-  const [deleteError, setDeleteError] = useState('')
-  const [notice, setNotice] = useState('')
+  const toast = useToast()
 
   const load = useCallback(
     (signal: AbortSignal) => getTargetResources(onboardingId, target.id, signal),
@@ -58,15 +60,17 @@ export function ResourceExplorer({ onboardingId, target }: Props) {
     setDeleting(true)
     try {
       await deleteResource(onboardingId, target.id, toRef(pendingDelete))
-      setNotice(
+      toast.success(
         `${pendingDelete.kind} ${pendingDelete.name} was deleted from ${target.clusterName}.`,
+        { description: 'Argo CD restores it on the next sync if Git still declares it.' },
       )
-      setDeleteError('')
       if (selected?.uid === pendingDelete.uid) setSelected(null)
       setPendingDelete(null)
       await resources.reload()
     } catch (error) {
-      setDeleteError(errorMessage(error, 'The resource could not be deleted'))
+      toast.error('The resource could not be deleted', {
+        description: errorMessage(error, 'The cluster rejected the request.'),
+      })
       setPendingDelete(null)
     } finally {
       setDeleting(false)
@@ -95,20 +99,6 @@ export function ResourceExplorer({ onboardingId, target }: Props) {
           onRetry={() => void resources.reload()}
         >
           {resources.error.message}
-        </Banner>
-      )}
-      {deleteError && (
-        <Banner
-          tone="error"
-          title="The resource could not be deleted"
-          onDismiss={() => setDeleteError('')}
-        >
-          {deleteError}
-        </Banner>
-      )}
-      {notice && (
-        <Banner tone="success" title="Resource deleted" onDismiss={() => setNotice('')}>
-          {notice} Argo CD restores it on the next sync if Git still declares it.
         </Banner>
       )}
 
@@ -145,9 +135,15 @@ export function ResourceExplorer({ onboardingId, target }: Props) {
           onDelete={setPendingDelete}
           onLogs={setLogNode}
           label={`Resources on ${target.clusterName}`}
+          operationRunning={operationRunning}
         />
       ) : (
-        <ResourceTable nodes={ordered} onSelect={setSelected} onDelete={setPendingDelete} />
+        <ResourceTable
+          nodes={ordered}
+          onSelect={setSelected}
+          onDelete={setPendingDelete}
+          onLogs={setLogNode}
+        />
       )}
 
       {selected && (
@@ -164,10 +160,11 @@ export function ResourceExplorer({ onboardingId, target }: Props) {
       )}
 
       {logNode && (
-        <PodLogsModal
-          node={logNode}
+        <LogsSheet
           onboardingId={onboardingId}
           targetId={target.id}
+          clusterName={target.clusterName}
+          resource={toRef(logNode)}
           onClose={() => setLogNode(null)}
         />
       )}

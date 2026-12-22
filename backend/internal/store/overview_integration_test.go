@@ -4,6 +4,7 @@ import (
 	"context"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/GitOpsHub/kubeops/backend/internal/model"
 )
@@ -93,7 +94,7 @@ func TestOverviewAggregates(t *testing.T) {
 		[4]string{"failed", "Unknown", "Missing", ""})
 	onboard("gamma", clusters[:1], [4]string{"offboarded", "Unknown", "Missing", ""})
 
-	stats, err := repository.Overview(ctx, []string{"aws-a", "gcp-b"})
+	stats, err := repository.Overview(ctx, []string{"aws-a", "gcp-b"}, 5*time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,11 +179,11 @@ func TestOverviewAggregates(t *testing.T) {
 		t.Fatalf("unexpected attention details: %#v", stats.Attention)
 	}
 
-	unscoped, err := repository.Overview(ctx, nil)
+	unscoped, err := repository.Overview(ctx, nil, 5*time.Minute)
 	if err != nil || unscoped.Clusters.Total != 4 || len(unscoped.SyncRuns.Recent) != 7 {
 		t.Fatalf("nil scope must include every source: %#v, %v", unscoped.Clusters, err)
 	}
-	empty, err := repository.Overview(ctx, []string{})
+	empty, err := repository.Overview(ctx, []string{}, 5*time.Minute)
 	if err != nil || empty.Clusters.Total != 0 || len(empty.SyncRuns.Recent) != 0 ||
 		len(empty.Clusters.Series14d) != 14 || empty.Applications.Total != 2 {
 		t.Fatalf("empty scope must match no inventory: %#v, %v", empty, err)

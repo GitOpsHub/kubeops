@@ -127,5 +127,7 @@ export function useReloadAfterAutoSync(reload: () => Promise<void>) {
 
 /** How often each source syncs; the default outside the shell. */
 export function useSyncInterval() {
-  return useOutletContext<AppShellContext | undefined>()?.syncIntervalMs ?? defaultAutoSyncIntervalMs
+  return (
+    useOutletContext<AppShellContext | undefined>()?.syncIntervalMs ?? defaultAutoSyncIntervalMs
+  )
 }

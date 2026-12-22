@@ -1,17 +1,14 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import App from '../../App'
-import { buildApplication, buildResource, buildTarget, mockAPI } from '../../test/mock-api'
-
-function renderApp(route: string) {
-  return render(
-    <MemoryRouter initialEntries={[route]}>
-      <App />
-    </MemoryRouter>,
-  )
-}
+import { renderApp } from '../../test/render'
+import {
+  buildApplication,
+  buildCluster,
+  buildResource,
+  buildTarget,
+  mockAPI,
+} from '../../test/mock-api'
 
 function onboardingRequests(fetchMock: ReturnType<typeof mockAPI>['fetchMock']) {
   return fetchMock.mock.calls
@@ -194,8 +191,9 @@ describe('applications list', () => {
     expect(applicationLinks).toHaveLength(1)
     const row = applicationLinks[0].closest('tr')
     expect(row).not.toBeNull()
-    expect(within(row!).getByText('aws-platform')).toBeInTheDocument()
-    expect(within(row!).getByText('gcp-platform')).toBeInTheDocument()
+    // Platforms read by source name; the raw ID lives in the chip's title.
+    expect(await within(row!).findByTitle('AWS Platform · aws-platform')).toBeInTheDocument()
+    expect(within(row!).getByTitle('Google Cloud Platform · gcp-platform')).toBeInTheDocument()
     expect(within(row!).getByText('2 releases')).toBeInTheDocument()
     expect(within(row!).getByText('2 targets')).toBeInTheDocument()
     expect(screen.getByText('Showing 1–1 of 1 application')).toBeInTheDocument()
@@ -864,6 +862,35 @@ describe('application detail', () => {
     expect(screen.queryByRole('tab', { name: 'Deployment targets' })).not.toBeInTheDocument()
   })
 
+  // The switch used to compare aria-pressed against the raw selection, which
+  // is empty until a cluster is clicked, so on first load the highlighted
+  // cluster announced itself as not pressed.
+  it('reports the cluster whose resources are shown as pressed from the start', async () => {
+    mockAPI({
+      applications: [
+        buildApplication({
+          targets: [
+            buildTarget({ id: 'target-1', clusterName: 'prod-us-east' }),
+            buildTarget({ id: 'target-2', clusterName: 'prod-eu', region: 'eu-west-1' }),
+          ],
+        }),
+      ],
+    })
+    renderApp('/applications/onboarding-1')
+    const user = userEvent.setup()
+
+    const clusters = await screen.findByRole('group', { name: 'Choose a cluster' })
+    const east = within(clusters).getByRole('button', { name: /prod-us-east/ })
+    const eu = within(clusters).getByRole('button', { name: /prod-eu/ })
+    expect(east).toHaveAttribute('aria-pressed', 'true')
+    expect(eu).toHaveAttribute('aria-pressed', 'false')
+
+    await user.click(eu)
+
+    expect(east).toHaveAttribute('aria-pressed', 'false')
+    expect(eu).toHaveAttribute('aria-pressed', 'true')
+  })
+
   it('scopes deployment targets by application environment and region', async () => {
     mockAPI({
       applications: [
@@ -990,7 +1017,11 @@ describe('application detail', () => {
     renderApp('/applications/onboarding-1')
     const user = userEvent.setup()
 
+    // Deploy opens the sync options rather than syncing on one click; the
+    // defaults still send the same bodiless request as before.
     await user.click(await screen.findByRole('button', { name: 'Deploy' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Sync payments-api' })
+    await user.click(within(dialog).getByRole('button', { name: 'Start sync' }))
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
@@ -1141,6 +1172,10 @@ describe('application detail', () => {
 })
 
 describe('application onboarding form', () => {
+  async function next(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(screen.getByRole('button', { name: 'Next' }))
+  }
+
   it('redirects to the new application detail after a successful submission', async () => {
     const { fetchMock } = mockAPI()
     renderApp('/applications/new')
@@ -1151,8 +1186,13 @@ describe('application onboarding form', () => {
     ).toBeInTheDocument()
     await user.type(screen.getByLabelText('Application name'), 'payments-api')
     expect(screen.queryByLabelText('Namespace')).not.toBeInTheDocument()
+    await next(user)
     await user.selectOptions(screen.getByLabelText('Environment'), 'prod')
     await user.selectOptions(screen.getByLabelText('Region'), 'us-east-1')
+    await next(user)
+    await user.click(await screen.findByRole('checkbox'))
+    await next(user)
+    await next(user)
     const preview = screen.getByRole('table', { name: 'Generated Kubernetes resources' })
     expect(
       within(preview).getByRole('row', {
@@ -1181,7 +1221,6 @@ describe('application onboarding form', () => {
       }),
     ).toBeInTheDocument()
     expect(within(preview).getByRole('row', { name: 'GitHub Branch main' })).toBeInTheDocument()
-    await user.click(await screen.findByRole('checkbox'))
     await user.click(screen.getByRole('button', { name: 'Onboard' }))
 
     await waitFor(() => {
@@ -1221,7 +1260,12 @@ describe('application onboarding form', () => {
     expect(screen.queryByRole('textbox', { name: /Base Helm values/ })).not.toBeInTheDocument()
 
     await user.type(screen.getByLabelText('Application name'), 'payments-api')
+    await next(user)
+    await next(user)
     await user.click(await screen.findByRole('checkbox'))
+    await next(user)
+    expect(screen.queryByLabelText('Base Helm values YAML')).not.toBeInTheDocument()
+    await next(user)
     await user.click(screen.getByRole('button', { name: 'Onboard' }))
 
     await waitFor(() => {
@@ -1243,13 +1287,21 @@ describe('application onboarding form', () => {
         return Response.json({ error: 'defaults are not configured' }, { status: 503 })
       }
       if (url.includes('/clusters?')) {
-        return Response.json({ items: [], total: 0, page: 1, pageSize: 200 })
+        return Response.json({ items: [buildCluster()], total: 1, page: 1, pageSize: 200 })
       }
       return Response.json({ error: 'not found' }, { status: 404 })
     })
     renderApp('/applications/new')
+    const user = userEvent.setup()
 
     expect(await screen.findByRole('alert')).toHaveTextContent('defaults are not configured')
+    // The Onboard button lives on the review step, so walk a valid release there.
+    await user.type(screen.getByLabelText('Application name'), 'payments-api')
+    await next(user)
+    await next(user)
+    await user.click(await screen.findByRole('checkbox'))
+    await next(user)
+    await next(user)
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Onboard' })).toBeDisabled()
     })
@@ -1262,7 +1314,9 @@ describe('application onboarding form', () => {
 
     await screen.findByRole('heading', { name: 'Onboard an application' })
     await user.type(screen.getByLabelText('Application name'), 'payments-api')
-    await user.click(screen.getByRole('button', { name: 'Onboard' }))
+    await next(user)
+    await next(user)
+    await next(user)
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Select at least one target cluster.',
