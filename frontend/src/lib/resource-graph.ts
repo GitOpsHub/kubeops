@@ -276,16 +276,23 @@ export function layoutResourceGraph(nodes: ResourceNode[]): ResourceGraphLayout 
     reservePosition(node, target?.y ?? laneHeaderHeight + auxiliaryRow++ * rowPitch)
   }
 
+  // Load balancers sit level with their Service, so a Service has to be placed
+  // before its load balancer, and both before whatever fills the gaps.
+  const exposedServices = new Set(loadBalancers.map((item) => item.sourceUid))
   for (const node of remainingAuxiliaries) {
-    reservePosition(node, laneHeaderHeight + auxiliaryRow++ * rowPitch)
+    if (exposedServices.has(node.uid)) {
+      reservePosition(node, laneHeaderHeight + auxiliaryRow++ * rowPitch)
+    }
   }
-
   for (const loadBalancer of loadBalancers) {
     const service = positionedByUid.get(loadBalancer.sourceUid ?? '')
-    reservePosition(
-      loadBalancer,
-      service?.y ?? laneHeaderHeight + auxiliaryRow++ * rowPitch,
-    )
+    reservePosition(loadBalancer, service?.y ?? laneHeaderHeight)
+  }
+
+  // Unconnected resources take the first free slot in their lane. A fresh row
+  // each made the canvas a mostly empty staircase.
+  for (const node of remainingAuxiliaries) {
+    if (!exposedServices.has(node.uid)) reservePosition(node, laneHeaderHeight)
   }
 
   for (const node of allNodes) {

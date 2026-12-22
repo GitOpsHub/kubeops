@@ -17,6 +17,7 @@ type fakeStore struct {
 	// mu serializes access: SyncAll syncs sources concurrently.
 	mu            sync.Mutex
 	run           *model.SyncRun
+	completeErr   error
 	completed     []model.Cluster
 	failed        string
 	startupCalls  []string
@@ -71,7 +72,7 @@ func (f *fakeStore) CompleteSync(_ context.Context, _ model.SyncRun, clusters []
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.completed = clusters
-	return nil
+	return f.completeErr
 }
 func (f *fakeStore) FailSync(_ context.Context, _ model.SyncRun, message string) error {
 	f.mu.Lock()
@@ -83,9 +84,13 @@ func (f *fakeStore) FailSync(_ context.Context, _ model.SyncRun, message string)
 type fakeDiscoverer struct {
 	provider string
 	err      error
+	panics   bool
 }
 
 func (f fakeDiscoverer) Discover(_ context.Context, source model.CloudSource) ([]model.Cluster, error) {
+	if f.panics {
+		panic("nil pointer in provider SDK")
+	}
 	if f.err != nil {
 		return nil, f.err
 	}
@@ -327,5 +332,62 @@ func TestSyncStale(t *testing.T) {
 				t.Fatalf("synced %v, want %v", got, test.want)
 			}
 		})
+	}
+}
+
+func TestSyncAllContainsProviderPanic(t *testing.T) {
+	repository := &fakeStore{}
+	service := New(
+		repository,
+		provider.Registry{
+			"aws": fakeDiscoverer{provider: "aws", panics: true},
+			"gcp": fakeDiscoverer{provider: "gcp"},
+		},
+		[]model.CloudSource{
+			{ID: "aws", Provider: "aws", Enabled: true},
+			{ID: "gcp", Provider: "gcp", Enabled: true},
+		},
+		5*time.Minute, 1,
+	)
+
+	runs, err := service.SyncAll(context.Background(), "auto")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(runs) != 2 || runs[0].Status != "failed" || runs[1].Status != "succeeded" {
+		t.Fatalf("unexpected runs: %#v", runs)
+	}
+	// The run must be closed, and without echoing the panic to API callers.
+	if repository.failed != errDiscoveryPanicked.Error() {
+		t.Fatalf("recorded failure %q", repository.failed)
+	}
+}
+
+func TestSyncReportsAbandonedRunAsFailed(t *testing.T) {
+	service := New(
+		&fakeStore{completeErr: store.ErrSyncAbandoned},
+		provider.Registry{"gcp": fakeDiscoverer{provider: "gcp"}},
+		[]model.CloudSource{{ID: "gcp", Provider: "gcp", Enabled: true}},
+		5*time.Minute, 1,
+	)
+	run, err := service.Sync(context.Background(), "gcp", "manual")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.Status != "failed" || run.Error == "" || run.DiscoveredCount != 0 {
+		t.Fatalf("unexpected run: %#v", run)
+	}
+}
+
+func TestSurvivePanicKeepsTheLoopRunning(t *testing.T) {
+	iterations := 0
+	for range 3 {
+		survivePanic("test", func() {
+			iterations++
+			panic("boom")
+		})
+	}
+	if iterations != 3 {
+		t.Fatalf("ran %d iterations, want 3", iterations)
 	}
 }

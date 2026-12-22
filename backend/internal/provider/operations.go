@@ -31,11 +31,16 @@ func eksNodePoolError(err error) error {
 	if err == nil {
 		return nil
 	}
-	var notFound *ekstypes.ResourceNotFoundException
-	if errors.As(err, &notFound) {
+	if eksResourceGone(err) {
 		return ErrNodePoolNotFound
 	}
 	return fmt.Errorf("describe EKS node group: %w", err)
+}
+
+// eksResourceGone reports whether EKS itself said the resource does not exist.
+func eksResourceGone(err error) bool {
+	var notFound *ekstypes.ResourceNotFoundException
+	return errors.As(err, &notFound)
 }
 
 // aksNodePoolError is eksNodePoolError for AKS agent pools.

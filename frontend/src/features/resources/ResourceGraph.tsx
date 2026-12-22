@@ -16,9 +16,13 @@ import './resource-graph.css'
 const zoomStep = 0.1
 const minZoom = 0.4
 const maxZoom = 1.6
-/* Auto-fit uses the full supported zoom range so the complete topology stays
-   inside both viewport axes. Operators can still zoom in for dense graphs. */
-const minAutoZoom = minZoom
+/* Opening a graph stops shrinking where card text stops being readable and
+   scrolls instead. The Fit button still goes all the way to `minZoom`. */
+const minAutoZoom = 0.7
+/* The canvas's height cap. Fitting measures against this constant, never the
+   rendered height: that height follows the zoom, so each resize would fit the
+   graph to an already shrunken box until it hit the minimum. */
+const canvasMaxHeight = 720
 /** Matches the `.graph-scroll` padding, so "fit" leaves the same gutter. */
 const canvasPadding = 24
 const canvasBottomPadding = 56
@@ -89,7 +93,7 @@ export function ResourceGraph({ nodes, selectedUid, onSelect, onDelete, onLogs, 
       const viewport = scrollRef.current
       if (!viewport || layoutWidth === 0 || layoutHeight === 0) return
       const availableWidth = viewport.clientWidth - canvasPadding * 2
-      const availableHeight = viewport.clientHeight - canvasPadding - canvasBottomPadding
+      const availableHeight = canvasMaxHeight - canvasPadding - canvasBottomPadding
       // Never magnifies: a two-node graph blown up to fill the panel looks broken.
       setZoom(
         Math.max(
@@ -144,7 +148,7 @@ export function ResourceGraph({ nodes, selectedUid, onSelect, onDelete, onLogs, 
       </div>
 
       <div className="graph-viewport">
-        <div className="graph-scroll" ref={scrollRef}>
+        <div className="graph-scroll" ref={scrollRef} style={{ maxHeight: canvasMaxHeight }}>
           {/* The transform does not affect layout size, so the scroll area is
               sized separately or zooming in would clip instead of scroll. */}
           <div
@@ -346,7 +350,8 @@ export function ResourceGraph({ nodes, selectedUid, onSelect, onDelete, onLogs, 
               type="button"
               className="graph-zoom-fit"
               onClick={() => {
-                setZoomPinned(false)
+                // Pinned, or the resize observer would restore the opening zoom.
+                setZoomPinned(true)
                 fit()
               }}
             >

@@ -27,20 +27,39 @@ func (a AWS) Discover(ctx context.Context, source model.CloudSource) ([]model.Cl
 	for _, region := range source.Regions {
 		cfg := base
 		cfg.Region = region
-		client := eks.NewFromConfig(cfg)
-		paginator := eks.NewListClustersPaginator(client, &eks.ListClustersInput{})
-		for paginator.HasMorePages() {
-			page, err := paginator.NextPage(ctx)
+		found, err := discoverEKSRegion(ctx, eks.NewFromConfig(cfg), source, region)
+		if err != nil {
+			return nil, err
+		}
+		clusters = append(clusters, found...)
+	}
+	return clusters, nil
+}
+
+func discoverEKSRegion(
+	ctx context.Context,
+	client *eks.Client,
+	source model.CloudSource,
+	region string,
+) ([]model.Cluster, error) {
+	var clusters []model.Cluster
+	paginator := eks.NewListClustersPaginator(client, &eks.ListClustersInput{})
+	for paginator.HasMorePages() {
+		page, err := paginator.NextPage(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("list EKS clusters in %s: %w", region, err)
+		}
+		for _, name := range page.Clusters {
+			cluster, err := discoverEKSCluster(ctx, client, source, region, name)
+			if eksResourceGone(err) {
+				// Deleted since it was listed. Leaving it out is the truth;
+				// failing would freeze the whole source's inventory.
+				continue
+			}
 			if err != nil {
-				return nil, fmt.Errorf("list EKS clusters in %s: %w", region, err)
+				return nil, err
 			}
-			for _, name := range page.Clusters {
-				cluster, err := discoverEKSCluster(ctx, client, source, region, name)
-				if err != nil {
-					return nil, err
-				}
-				clusters = append(clusters, cluster)
-			}
+			clusters = append(clusters, cluster)
 		}
 	}
 	return clusters, nil
@@ -75,6 +94,9 @@ func discoverEKSCluster(
 				ClusterName:   &name,
 				NodegroupName: &nodeGroupName,
 			})
+			if eksResourceGone(err) {
+				continue
+			}
 			if err != nil {
 				return model.Cluster{}, fmt.Errorf("describe EKS node group %s: %w", nodeGroupName, err)
 			}

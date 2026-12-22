@@ -6,6 +6,7 @@ import {
   columnGap,
   edgePath,
   layoutResourceGraph,
+  rowGap,
   sortResources,
 } from './resource-graph'
 
@@ -72,6 +73,21 @@ describe('layoutResourceGraph', () => {
         expect(apart, `${a.uid} overlaps ${b.uid}`).toBe(true)
       }
     }
+  })
+
+  it('packs unconnected resources into free slots instead of adding rows', () => {
+    const { nodes, height } = layoutResourceGraph([
+      ...fixture,
+      node({ uid: 'cm', kind: 'ConfigMap', name: 'api-config' }),
+      node({ uid: 'ing', kind: 'Ingress', name: 'api-ingress' }),
+      node({ uid: 'hpa', kind: 'HorizontalPodAutoscaler', name: 'api-hpa' }),
+    ])
+    const perLane = new Map<number, number>()
+    for (const item of nodes) perLane.set(item.x, (perLane.get(item.x) ?? 0) + 1)
+    const busiestLane = Math.max(...perLane.values())
+
+    // One spare row at most: centring a parent can leave a half-row offset.
+    expect(height).toBeLessThanOrEqual((busiestLane + 2) * (cardHeight + rowGap))
   })
 
   it('sizes the canvas to bound every card', () => {

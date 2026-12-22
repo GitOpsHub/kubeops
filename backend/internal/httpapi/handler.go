@@ -542,7 +542,7 @@ func (api *API) queueSync(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if api.syncer != nil {
-		run, err := api.syncer.Sync(r.Context(), sourceID, "manual")
+		run, err := api.syncer.Sync(detached(r), sourceID, "manual")
 		switch {
 		case errors.Is(err, syncer.ErrSourceUnavailable):
 			writeError(w, http.StatusNotFound, err.Error())
@@ -619,9 +619,8 @@ func (api *API) autoSync(w http.ResponseWriter, r *http.Request) {
 	}
 	// The viewer may navigate away mid-discovery; cancelling with the client
 	// would record a spurious failure for every source in flight. The syncer's
-	// per-source timeout still bounds the work, and WithoutCancel keeps the
-	// identity token the request context carries.
-	runs, err := api.syncer.SyncStale(context.WithoutCancel(r.Context()), "auto")
+	// per-source timeout still bounds the work.
+	runs, err := api.syncer.SyncStale(detached(r), "auto")
 	if err != nil {
 		slog.Error("run automatic sync", "error", err)
 		if len(runs) == 0 {
@@ -641,7 +640,7 @@ func (api *API) createApplicationOnboarding(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	var input onboarding.CreateInput
-	present, ok := readJSONBody(w, r, &input)
+	present, ok := readJSONBodyLimit(w, r, &input, maxOnboardingBody)
 	if !ok {
 		return
 	}
@@ -649,7 +648,7 @@ func (api *API) createApplicationOnboarding(w http.ResponseWriter, r *http.Reque
 		writeError(w, http.StatusBadRequest, "request body must contain valid onboarding JSON")
 		return
 	}
-	result, err := api.onboarder.Create(r.Context(), input)
+	result, err := api.onboarder.Create(detached(r), input)
 	var validationError onboarding.ValidationError
 	var conflictError onboarding.ConflictError
 	var externalError onboarding.ExternalError
@@ -878,7 +877,7 @@ func (api *API) scaleApplicationOnboarding(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusBadRequest, "request body must contain a replica count")
 		return
 	}
-	result, err := api.onboarder.Scale(r.Context(), strings.TrimSpace(r.PathValue("id")), *input.Replicas)
+	result, err := api.onboarder.Scale(detached(r), strings.TrimSpace(r.PathValue("id")), *input.Replicas)
 	var validationError onboarding.ValidationError
 	var externalError onboarding.ExternalError
 	switch {
@@ -923,7 +922,7 @@ func (api *API) runApplicationAction(
 		writeError(w, http.StatusBadRequest, "application onboarding id is required")
 		return
 	}
-	item, err := run(r.Context(), id)
+	item, err := run(detached(r), id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "application onboarding not found")
 		return

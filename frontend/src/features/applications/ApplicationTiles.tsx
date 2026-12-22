@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom'
 import { ArgoHealthState, ArgoSyncState } from '../../components/ArgoStateIcons'
 import { StatusBadge } from '../../components/ui/Badge'
 import { plural } from '../../lib/format'
-import { deltaTone, rollupState } from '../../lib/status'
+import { rollupState } from '../../lib/status'
 import { namespaceLabel, type ApplicationGroup } from './application-groups'
 import { EnvironmentTags, PlatformIds } from './PlatformIds'
 
@@ -12,13 +12,12 @@ export function ApplicationTiles({ groups }: { groups: ApplicationGroup[] }) {
     <div className="application-tiles">
       {groups.map((group) => {
         const rollup = rollupState(group.targets)
-        const tone = deltaTone(rollup.syncStatus, rollup.healthStatus)
         const namespace = namespaceLabel(group)
         const argoUrl = group.targets.find(
           (target) => target.argoApplicationUrl,
         )?.argoApplicationUrl
         return (
-          <article className={`application-tile application-tile--${tone}`} key={group.key}>
+          <article className="application-tile" key={group.key}>
             <header className="application-tile-head">
               <div className="cell-stack">
                 <Link

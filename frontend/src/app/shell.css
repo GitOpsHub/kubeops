@@ -362,6 +362,10 @@
   border-radius: var(--radius-lg);
 }
 
+.page-error-title {
+  font-size: var(--text-lg);
+}
+
 .page-error-actions {
   display: flex;
   gap: var(--space-2);

@@ -23,6 +23,10 @@ import (
 
 var ErrSyncAlreadyActive = errors.New("sync already active")
 
+// ErrSyncAbandoned reports that a run finished only after another instance had
+// already failed it as stale, so none of its results were stored.
+var ErrSyncAbandoned = errors.New("sync ran past its time limit and was abandoned")
+
 // ErrOnboardingExists reports that an application with the same name and
 // namespace is already onboarded. The unique index enforces it, so a request
 // that passes the service's own check can still land here under a race.
@@ -935,8 +939,9 @@ func (s *Store) CompleteSync(ctx context.Context, run model.SyncRun, clusters []
 		return err
 	}
 	if tag.RowsAffected() == 0 {
-		// Run was already marked failed/stale; roll back cluster changes.
-		return nil
+		// Another instance already failed this run as stale; the deferred
+		// rollback discards the cluster changes.
+		return ErrSyncAbandoned
 	}
 	if _, err := tx.Exec(ctx, `
 		UPDATE cloud_sources SET last_sync_status = 'succeeded',

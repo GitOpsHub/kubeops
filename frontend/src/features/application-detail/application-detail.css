@@ -368,7 +368,12 @@
 
 @media (max-width: 720px) {
   .detail-actions {
+    flex-wrap: nowrap;
     width: 100%;
+  }
+
+  .detail-actions > .btn:not(.btn--icon) {
+    padding: 0 var(--space-3);
   }
 
   .detail-actions > .btn--primary {

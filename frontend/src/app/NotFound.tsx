@@ -6,7 +6,7 @@ export function NotFound() {
   return (
     <div className="page-error">
       <EmptyState
-        title="Page not found"
+        title={<h1 className="page-error-title">Page not found</h1>}
         description="The link may be out of date, or the page has moved."
         action={
           <Link className={buttonClass('primary')} to="/">

@@ -14,8 +14,10 @@
 :root {
   /* Type. Families are loaded from Google Fonts in index.html; the fallbacks
      are deliberate so a blocked font degrades to something close. */
-  --font-display: 'Space Grotesk', 'Avenir Next', ui-sans-serif, system-ui, sans-serif;
   --font-sans: 'IBM Plex Sans', ui-sans-serif, system-ui, 'Segoe UI', sans-serif;
+  /* Headings and figures share the body family: a second display face drew
+     numerals (the slab-footed 1) that read as a different product's. */
+  --font-display: var(--font-sans);
   --font-mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
 
   /* Dense but readable: body copy is 14px, labels never drop below 12px. */

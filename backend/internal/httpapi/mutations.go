@@ -2,8 +2,10 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"mime"
@@ -18,20 +20,31 @@ import (
 // of ids and flags at most.
 const maxMutationBody = 4 << 10
 
+// maxOnboardingBody caps an onboarding request, which carries whole values
+// files: the service allows 256 KiB each for the base and the region override,
+// and JSON escaping makes them larger on the wire.
+const maxOnboardingBody = 1 << 20
+
 // readJSONBody decodes an optional JSON body into target. present reports
 // whether there was a body at all; ok is false once an error response has been
 // written. Requiring application/json whenever a body is sent makes every
 // cross-origin browser request preflight, which the CORS policy then refuses
 // for other origins: with no authentication, that is this API's CSRF barrier.
 func readJSONBody(w http.ResponseWriter, r *http.Request, target any) (present, ok bool) {
+	return readJSONBodyLimit(w, r, target, maxMutationBody)
+}
+
+// readJSONBodyLimit is readJSONBody for endpoints whose bodies are legitimately
+// larger than a console mutation's.
+func readJSONBodyLimit(w http.ResponseWriter, r *http.Request, target any, limit int64) (present, ok bool) {
 	if r.Body == nil {
 		return false, true
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxMutationBody))
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
 	if err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
-			writeError(w, http.StatusRequestEntityTooLarge, "request body must not exceed 4 KiB")
+			writeError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("request body must not exceed %d KiB", limit>>10))
 			return true, false
 		}
 		writeError(w, http.StatusBadRequest, "request body could not be read")
@@ -52,6 +65,15 @@ func readJSONBody(w http.ResponseWriter, r *http.Request, target any) (present, 
 		return true, false
 	}
 	return true, true
+}
+
+// detached is the context for work that must finish once started. Onboarding,
+// scaling, rollback and the like commit to GitHub, update the database and then
+// call Argo CD; a viewer closing the tab between those steps would leave them
+// disagreeing, or record a failure nobody caused. Each step has its own timeout,
+// and WithoutCancel keeps the identity token the request context carries.
+func detached(r *http.Request) context.Context {
+	return context.WithoutCancel(r.Context())
 }
 
 // consoleMutationsAllowed enforces ONBOARDING_CONSOLE_MUTATIONS for the
@@ -96,7 +118,7 @@ func (api *API) syncApplicationOnboarding(w http.ResponseWriter, r *http.Request
 	options.ApplyOutOfSyncOnly = request.ApplyOutOfSyncOnly
 
 	id := strings.TrimSpace(r.PathValue("id"))
-	item, err := api.onboarder.SyncWithOptions(r.Context(), id, options)
+	item, err := api.onboarder.SyncWithOptions(detached(r), id, options)
 	var validationError onboarding.ValidationError
 	switch {
 	case err == nil:
@@ -160,7 +182,7 @@ func (api *API) rollbackApplicationOnboarding(w http.ResponseWriter, r *http.Req
 		return
 	}
 	id := strings.TrimSpace(r.PathValue("id"))
-	item, err := api.onboarder.Rollback(r.Context(), id, request.CommitSHA)
+	item, err := api.onboarder.Rollback(detached(r), id, request.CommitSHA)
 	var validationError onboarding.ValidationError
 	var externalError onboarding.ExternalError
 	switch {

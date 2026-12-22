@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"runtime/debug"
 	"sort"
 	"strings"
 	"sync"
@@ -62,6 +63,8 @@ type Repository interface {
 
 var ErrSourceUnavailable = errors.New("cloud source is not enabled in configuration")
 
+var errDiscoveryPanicked = errors.New("internal error while discovering clusters")
+
 func New(
 	store Repository,
 	providers provider.Registry,
@@ -114,11 +117,6 @@ func (s *Service) initialize(ctx context.Context) error {
 }
 
 func (s *Service) schedule(ctx context.Context) {
-	defer func() {
-		if r := recover(); r != nil {
-			slog.Error("syncer schedule panicked", "panic", r)
-		}
-	}()
 	ticker := time.NewTicker(s.interval)
 	defer ticker.Stop()
 	for {
@@ -126,17 +124,34 @@ func (s *Service) schedule(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			// Startup recovery only clears runs that were already stale then; a
-			// run orphaned more recently would block its source's scheduled
-			// syncs until the next restart.
-			if err := s.store.RecoverStaleSyncs(ctx, s.staleAfter()); err != nil {
-				slog.Error("recover stale syncs", "error", err)
-			}
-			if err := s.store.QueueAll(ctx, "scheduled", s.sourceIDs()); err != nil {
-				slog.Error("queue scheduled syncs", "error", err)
-			}
+			survivePanic("schedule cluster syncs", func() { s.queueScheduled(ctx) })
 		}
 	}
+}
+
+func (s *Service) queueScheduled(ctx context.Context) {
+	// Startup recovery only clears runs that were already stale then; a run
+	// orphaned more recently would block its source's scheduled syncs until the
+	// next restart.
+	if err := s.store.RecoverStaleSyncs(ctx, s.staleAfter()); err != nil {
+		slog.Error("recover stale syncs", "error", err)
+	}
+	if err := s.store.QueueAll(ctx, "scheduled", s.sourceIDs()); err != nil {
+		slog.Error("queue scheduled syncs", "error", err)
+	}
+}
+
+// survivePanic guards one iteration of a background loop. Recovering around the
+// loop instead would keep the process up but end the loop, so syncing would stop
+// until the next restart with only a single log line to show for it.
+func survivePanic(operation string, run func()) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			slog.Error("panic in background sync", "operation", operation,
+				"panic", recovered, "stack", string(debug.Stack()))
+		}
+	}()
+	run()
 }
 
 func (s *Service) sourceIDs() []string {
@@ -172,7 +187,7 @@ func (s *Service) Sync(ctx context.Context, sourceID, trigger string) (model.Syn
 func (s *Service) discover(ctx context.Context, run model.SyncRun, source model.CloudSource) (model.SyncRun, error) {
 	syncCtx, cancel := context.WithTimeout(ctx, s.sourceTimeout)
 	defer cancel()
-	clusters, discoverErr := s.providers.Discover(syncCtx, source)
+	clusters, discoverErr := s.safeDiscover(syncCtx, source)
 	completedAt := time.Now()
 	run.CompletedAt = &completedAt
 	if discoverErr != nil {
@@ -184,12 +199,34 @@ func (s *Service) discover(ctx context.Context, run model.SyncRun, source model.
 		run.Error = message
 		return run, nil
 	}
-	if err := s.store.CompleteSync(context.WithoutCancel(ctx), run, clusters); err != nil {
+	err := s.store.CompleteSync(context.WithoutCancel(ctx), run, clusters)
+	if errors.Is(err, store.ErrSyncAbandoned) {
+		// The run is already recorded as failed; reporting success here would
+		// contradict the inventory, which was left untouched.
+		run.Status = "failed"
+		run.Error = err.Error()
+		return run, nil
+	}
+	if err != nil {
 		return model.SyncRun{}, err
 	}
 	run.Status = "succeeded"
 	run.DiscoveredCount = len(clusters)
 	return run, nil
+}
+
+// safeDiscover turns a provider panic into that run's failure. Request-driven
+// syncs run in errgroup goroutines, which the HTTP recoverer cannot see, so an
+// unhandled panic there would take the whole process down.
+func (s *Service) safeDiscover(ctx context.Context, source model.CloudSource) (clusters []model.Cluster, err error) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			slog.Error("cluster discovery panicked", "source", source.ID,
+				"provider", source.Provider, "panic", recovered, "stack", string(debug.Stack()))
+			clusters, err = nil, errDiscoveryPanicked
+		}
+	}()
+	return s.providers.Discover(ctx, source)
 }
 
 // SyncAll runs Sync for every enabled source inside the caller's request. An
@@ -250,17 +287,14 @@ func (s *Service) syncEach(ctx context.Context, sourceIDs []string, trigger stri
 }
 
 func (s *Service) work(ctx context.Context, worker int) {
-	defer func() {
-		if r := recover(); r != nil {
-			slog.Error("syncer worker panicked", "worker", worker, "panic", r)
-		}
-	}()
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for {
-		if err := s.runNext(ctx, worker); err != nil {
-			slog.Error("run cluster sync", "worker", worker, "error", err)
-		}
+		survivePanic("run cluster sync", func() {
+			if err := s.runNext(ctx, worker); err != nil {
+				slog.Error("run cluster sync", "worker", worker, "error", err)
+			}
+		})
 		select {
 		case <-ctx.Done():
 			return

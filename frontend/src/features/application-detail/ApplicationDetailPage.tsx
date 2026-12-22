@@ -347,7 +347,7 @@ export function ApplicationDetailPage() {
                               ? 'target-switch-item is-active'
                               : 'target-switch-item'
                           }
-                          aria-pressed={resourceTargetId === target.id}
+                          aria-pressed={resourceTarget.id === target.id}
                           onClick={() => setResourceTargetId(target.id)}
                         >
                           <DeploymentTargetLogo target={target} />

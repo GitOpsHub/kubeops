@@ -166,6 +166,16 @@ func TestInventoryLifecycle(t *testing.T) {
 	}
 
 	nodeCount := int32(3)
+	// The run recovered as stale above finishes late: nothing it found may land.
+	late := *claimed
+	late.ID = interruptedRunID
+	if err := repository.CompleteSync(ctx, late, []model.Cluster{{
+		Provider: model.ProviderAWS, ProviderResourceID: "cluster-late", Name: "cluster-late",
+		Location: "us-east-1", KubernetesVersion: "1.34", Status: "active",
+		EndpointAccess: "private", NodeCount: &nodeCount, Metadata: map[string]any{},
+	}}); !errors.Is(err, ErrSyncAbandoned) {
+		t.Fatalf("completing an abandoned run: got %v, want ErrSyncAbandoned", err)
+	}
 	if err := repository.CompleteSync(ctx, *claimed, []model.Cluster{
 		{
 			Provider: model.ProviderAWS, ProviderResourceID: "cluster-a", Name: "cluster-a",
