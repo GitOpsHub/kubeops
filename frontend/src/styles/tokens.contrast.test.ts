@@ -87,15 +87,17 @@ function contrast(foreground: string, background: string, theme: Theme) {
 }
 
 const surfaces = ['--canvas', '--surface', '--surface-raised', '--surface-hover']
+// Where text also sits: a selected row, and a sunken pane.
+const textSurfaces = [...surfaces, '--surface-sunken', '--surface-selected']
 const tones = ['ok', 'warn', 'err', 'info', 'idle']
 
 // Body copy: WCAG AA for normal-size text.
 const textPairs: [string, string][] = [
   ...['--text', '--text-muted', '--text-subtle'].flatMap((fg) =>
-    [...surfaces, '--surface-sunken', '--surface-selected'].map((bg): [string, string] => [fg, bg]),
+    textSurfaces.map((bg): [string, string] => [fg, bg]),
   ),
   ...['--accent', ...tones.map((tone) => `--${tone}-fg`)].flatMap((fg) =>
-    surfaces.map((bg): [string, string] => [fg, bg]),
+    textSurfaces.map((bg): [string, string] => [fg, bg]),
   ),
   // Badges and banners: a tone's text on its own tint, over either page layer.
   ...tones.flatMap((tone) =>
@@ -106,6 +108,9 @@ const textPairs: [string, string][] = [
   ),
   ['--accent', '--accent-soft on --surface'],
   ['--accent-fg', '--accent'],
+  ['--accent-fg', '--accent-hover'],
+  // The confirm button of a destructive dialog.
+  ['--accent-fg', '--err-solid'],
   ['--text-inverse', '--surface-inverse'],
   ...['--code-fg', '--code-muted', '--log-err', '--log-warn', '--log-info', '--log-debug'].map(
     (fg): [string, string] => [fg, '--code-bg'],
@@ -117,7 +122,11 @@ const uiPairs: [string, string][] = [
   ...surfaces.map((bg): [string, string] => ['--focus-ring-color', bg]),
   // Input edges and the off switch track are the only sign of the control.
   ...surfaces.map((bg): [string, string] => ['--border-control', bg]),
-  ...tones.flatMap((tone) => surfaces.map((bg): [string, string] => [`--${tone}-solid`, bg])),
+  ...tones.flatMap((tone) =>
+    [...surfaces, '--surface-selected'].map((bg): [string, string] => [`--${tone}-solid`, bg]),
+  ),
+  // The mark drawn on a filled fleet square.
+  ...['err', 'warn'].map((tone): [string, string] => ['--surface', `--${tone}-solid`]),
   ...[1, 2, 3, 4, 5, 6].flatMap((slot) =>
     ['--surface', '--surface-raised'].map((bg): [string, string] => [`--chart-${slot}`, bg]),
   ),

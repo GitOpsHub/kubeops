@@ -1,12 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import type { ResourceNode } from '../api/onboarding'
+import { middleTruncate } from './format'
 import {
   emptyResourceFilters,
   filterResources,
-  hasActiveFilters,
-  middleTruncate,
   resourceHealthLabel,
-  resourceStatusMessage,
   resourceSyncLabel,
 } from './resource-graph'
 
@@ -34,18 +32,17 @@ const nodes = [
 
 describe('graph filters', () => {
   it.each([
-    [{}, ['dep', 'rs', 'pod', 'svc'], false],
-    [{ kinds: ['Pod', 'Service'] }, ['pod', 'svc'], true],
-    [{ health: 'Degraded' }, ['pod'], true],
-    [{ health: 'Unknown' }, ['svc'], true],
-    [{ sync: 'Out of Sync' }, ['svc'], true],
-    [{ hideReplicaSetsAndPods: true }, ['dep', 'svc'], true],
+    [{}, ['dep', 'rs', 'pod', 'svc']],
+    [{ kinds: ['Pod', 'Service'] }, ['pod', 'svc']],
+    [{ health: 'Degraded' }, ['pod']],
+    [{ health: 'Unknown' }, ['svc']],
+    [{ sync: 'Out of Sync' }, ['svc']],
+    [{ hideReplicaSetsAndPods: true }, ['dep', 'svc']],
     // The search dims in the view; it never removes.
-    [{ search: 'zzz' }, ['dep', 'rs', 'pod', 'svc'], false],
-  ])('%o shows %o', (patch, uids, active) => {
+    [{ search: 'zzz' }, ['dep', 'rs', 'pod', 'svc']],
+  ])('%o shows %o', (patch, uids) => {
     const filters = { ...emptyResourceFilters, ...patch }
     expect(filterResources(nodes, filters).map((item) => item.uid)).toEqual(uids)
-    expect(hasActiveFilters(filters)).toBe(active)
   })
 
   it('uses canonical labels', () => {
@@ -55,21 +52,7 @@ describe('graph filters', () => {
   })
 })
 
-describe('card copy', () => {
-  it.each([
-    ['Healthy', undefined, ''],
-    ['Suspended', undefined, ''],
-    ['Progressing', undefined, 'Progressing'],
-    [
-      'Degraded',
-      [{ name: 'Status Reason', value: 'CrashLoopBackOff' }],
-      'Degraded · CrashLoopBackOff',
-    ],
-    ['Missing', [{ name: 'Containers', value: '0/1' }], 'Missing'],
-  ])('%s with %o reads %o', (healthStatus, info, message) => {
-    expect(resourceStatusMessage(node({ uid: 'x', healthStatus, info }))).toBe(message)
-  })
-
+describe('card names', () => {
   it.each([
     ['payments-api', 22, 'payments-api'],
     ['payments-api-7d9f8c6b5-x7k2p', 22, 'payments…9f8c6b5-x7k2p'],

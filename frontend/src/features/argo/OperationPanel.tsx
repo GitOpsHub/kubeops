@@ -1,24 +1,25 @@
 import { useMemo, useState } from 'react'
 import {
-  isLoggableKind,
   terminateTargetOperation,
   type ArgoAppStatus,
   type ArgoOperationResource,
 } from '../../api/argo'
 import { errorMessage } from '../../api/client'
 import type { ApplicationDeployment, ApplicationOnboarding } from '../../api/onboarding'
-import { KubernetesResourceIcon } from '../../components/KubernetesResourceIcon'
-import { LogsIcon, RetryIcon, SyncIcon, WarningIcon } from '../../components/icons'
-import { StatusBadge, Tag } from '../../components/ui/Badge'
+import { ChevronDownIcon } from '../../components/icons'
+import { Banner } from '../../components/ui/Banner'
 import { Button } from '../../components/ui/Button'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
-import { DataTable, type Column } from '../../components/ui/DataTable'
+import { CopyButton } from '../../components/ui/CopyButton'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { ErrorState } from '../../components/ui/ErrorState'
-import { Switch } from '../../components/ui/Field'
 import { LoadingState } from '../../components/ui/LoadingState'
+import { Section } from '../../components/ui/Section'
+import { Status } from '../../components/ui/Status'
+import { StatusMark } from '../../components/ui/StatusMark'
 import { Timestamp } from '../../components/ui/Timestamp'
 import { useToast } from '../../components/ui/toast-context'
+import { plural } from '../../lib/format'
 import { LogsSheet } from '../log-viewer/LogsSheet'
 import { ElapsedTime } from './ElapsedTime'
 import { valuesCommitUrl } from './links'
@@ -28,10 +29,12 @@ import {
   isFailedResource,
   isInFlightPhase,
   operationOutcome,
+  operationProgressText,
   resourceResultMeta,
   shortSha,
   valuesRevisionOf,
 } from './operation-phases'
+import { OperationResults } from './OperationResults'
 import { PhaseStepper } from './PhaseStepper'
 import './argo.css'
 
@@ -47,20 +50,25 @@ type Props = {
   onSync: () => void
   /** Re-runs the failed sync on this target only. */
   onRetry: () => void
+  /** The retry would repeat Force, so it opens the sync dialog first. */
+  retryAsks: boolean
   retrying: boolean
   /** A terminate was accepted; the status should be polled closely. */
   onTerminated: () => void
 }
 
-function resourceKey(resource: ArgoOperationResource) {
-  return [resource.group, resource.kind, resource.namespace, resource.name, resource.hookType]
-    .filter(Boolean)
-    .join('/')
+/** "11 resources synced" when that is true of all of them. */
+function settledLabel(resources: ArgoOperationResource[]) {
+  const count = plural(resources.length, 'resource')
+  return resources.every((resource) => resourceResultMeta(resource).tone === 'ok')
+    ? `${count} synced`
+    : `${plural(resources.length, 'other resource')}`
 }
 
 /**
  * The last (or current) Argo CD sync on one cluster: where it is, what it did
- * to each resource, and the controls that act on it.
+ * to each resource, and the controls that act on it. A failure leads with its
+ * reason; what went well folds away underneath.
  */
 export function OperationPanel({
   record,
@@ -71,15 +79,18 @@ export function OperationPanel({
   consoleMutations,
   onSync,
   onRetry,
+  retryAsks,
   retrying,
   onTerminated,
 }: Props) {
   const toast = useToast()
-  const [failedOnly, setFailedOnly] = useState(false)
+  const [showSettled, setShowSettled] = useState(false)
   const [confirmingTerminate, setConfirmingTerminate] = useState(false)
   const [terminating, setTerminating] = useState(false)
   const [logResource, setLogResource] = useState<ArgoOperationResource | null>(null)
 
+  // The API refuses to sync an offboarded release.
+  const offboarded = record.status === 'offboarded'
   const operation = status?.operation ?? null
   const steps = useMemo(() => (operation ? deriveOperationSteps(operation) : []), [operation])
 
@@ -103,6 +114,7 @@ export function OperationPanel({
     if (error) {
       return (
         <ErrorState
+          titleAs="h2"
           title={`Argo CD state for ${target.clusterName} could not be loaded`}
           message={error.message}
           onRetry={onReload}
@@ -112,199 +124,141 @@ export function OperationPanel({
     return <LoadingState label="Loading sync status…" shape="rows" rows={4} />
   }
 
-  const conditions = status.conditions
-  const images = status.images
-  const facts = (
-    <div className="op-facts">
-      {conditions.length > 0 && (
-        <section className="op-card" aria-labelledby={`conditions-${target.id}`}>
-          <h3 id={`conditions-${target.id}`} className="op-card-title">
-            Conditions
-          </h3>
-          <ul className="op-conditions">
-            {conditions.map((condition, index) => (
-              <li key={`${condition.type}-${index}`} data-tone="warn">
-                <WarningIcon aria-hidden="true" />
-                <div>
-                  <strong>{condition.type}</strong>
-                  <p>{condition.message}</p>
-                </div>
-                {condition.lastTransitionTime && (
-                  <Timestamp value={condition.lastTransitionTime} className="subtle" />
-                )}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-      {images.length > 0 && (
-        <section className="op-card" aria-labelledby={`images-${target.id}`}>
-          <h3 id={`images-${target.id}`} className="op-card-title">
-            Images
-          </h3>
-          <ul className="op-images">
-            {images.map((image) => (
-              <li key={image} className="mono" title={image}>
-                {image}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-    </div>
+  const stale = error && (
+    <Banner tone="error" title="Sync status could not be refreshed" onRetry={onReload}>
+      {error.message}
+    </Banner>
+  )
+  const conditions = status.conditions.length > 0 && (
+    <Section title="Conditions" className="op-conditions">
+      <ul>
+        {status.conditions.map((condition, index) => (
+          <li key={`${condition.type}-${index}`}>
+            <StatusMark tone="warn" />
+            <div>
+              <strong>{condition.type}</strong>
+              <p>{condition.message}</p>
+            </div>
+            {condition.lastTransitionTime && (
+              <Timestamp value={condition.lastTransitionTime} className="subtle" />
+            )}
+          </li>
+        ))}
+      </ul>
+    </Section>
+  )
+  const images = status.images.length > 0 && (
+    <Section title="Images" className="op-images">
+      <ul>
+        {status.images.map((image) => (
+          <li key={image}>
+            <span className="mono">{image}</span>
+            <CopyButton value={image} label={`image ${image}`} />
+          </li>
+        ))}
+      </ul>
+    </Section>
   )
 
   if (!operation) {
     return (
       <div className="op-panel">
-        <div className="op-card">
-          <EmptyState
-            compact
-            icon={<SyncIcon />}
-            title={`No sync has run on ${target.clusterName} yet`}
-            description="Argo CD keeps the last operation per application. Start one to watch it here, phase by phase."
-            action={
-              <Button size="sm" variant="primary" icon={<SyncIcon />} onClick={onSync}>
+        {stale}
+        {conditions}
+        <EmptyState
+          titleAs="h2"
+          title={
+            offboarded
+              ? `No sync to show on ${target.clusterName}`
+              : `No sync has run on ${target.clusterName} yet`
+          }
+          description={
+            offboarded
+              ? 'This release is offboarded, so there is nothing to sync.'
+              : 'Argo CD keeps the last sync of each application. Start one to watch it here.'
+          }
+          action={
+            offboarded ? undefined : (
+              <Button variant="primary" onClick={onSync}>
                 Sync {target.clusterName}
               </Button>
-            }
-          />
-        </div>
-        {facts}
+            )
+          }
+        />
+        {images}
       </div>
     )
   }
 
   const outcome = operationOutcome(operation)
   const running = isInFlightPhase(operation.phase)
+  const broken = outcome === 'failed' || outcome === 'terminated'
   const valuesSha = valuesRevisionOf(operation.revisions)
   const commitUrl = valuesCommitUrl(record.valuesRepositoryUrl, valuesSha)
   const failures = operation.resources.filter(isFailedResource)
-  const rows = failedOnly ? failures : operation.resources
-  const canRetry = (outcome === 'failed' || outcome === 'terminated') && !operation.dryRun
-
-  const columns: Column<ArgoOperationResource>[] = [
-    {
-      id: 'kind',
-      header: 'Kind',
-      cell: (row) => (
-        <span className="op-kind">
-          <KubernetesResourceIcon kind={row.kind} />
-          {row.kind}
-        </span>
-      ),
-    },
-    {
-      id: 'name',
-      header: 'Name',
-      cell: (row) => <span className="mono op-name">{row.name}</span>,
-    },
-    {
-      id: 'namespace',
-      header: 'Namespace',
-      cell: (row) => <span className="mono subtle">{row.namespace || '—'}</span>,
-    },
-    {
-      id: 'status',
-      header: 'Result',
-      cell: (row) => {
-        const meta = resourceResultMeta(row)
-        return (
-          <StatusBadge
-            domain="operation"
-            status={row.hookPhase || row.status}
-            tone={meta.tone}
-            label={meta.label}
-          />
-        )
-      },
-    },
-    {
-      id: 'hook',
-      header: 'Hook',
-      cell: (row) =>
-        row.hookType ? (
-          <span className="op-hook">{row.hookType}</span>
-        ) : (
-          <span className="subtle">{row.syncPhase || '—'}</span>
-        ),
-    },
-    {
-      id: 'message',
-      header: 'Message',
-      className: 'op-message-cell',
-      cell: (row) => <span className="op-message">{row.message || ''}</span>,
-    },
-    {
-      id: 'actions',
-      // Visible-to-assistive-tech text: axe does not count aria-label on a th.
-      header: <span className="sr-only">Actions</span>,
-      align: 'end',
-      cell: (row) =>
-        isLoggableKind(row.kind) ? (
-          <Button
-            size="sm"
-            variant="ghost"
-            icon={<LogsIcon />}
-            aria-label={`View logs for ${row.kind} ${row.name}`}
-            onClick={() => setLogResource(row)}
-          >
-            Logs
-          </Button>
-        ) : null,
-    },
-  ]
+  const settled = operation.resources.filter((resource) => !isFailedResource(resource))
+  const failedStep = steps.find((step) => step.state === 'failed' && step.id !== 'result')
+  // A sync that went well has nothing to fold away from; a broken one does.
+  const folded = broken && settled.length > 0
+  const name = operation.dryRun ? 'Dry run' : running ? 'Sync' : 'Last sync'
 
   return (
     <div className="op-panel">
-      <section
-        className="op-card op-summary"
-        data-tone={statusToneFor(outcome)}
-        aria-labelledby={`operation-${target.id}`}
-      >
-        <header className="op-summary-head">
-          <div className="op-summary-title">
-            <h3 id={`operation-${target.id}`}>
-              {operation.dryRun ? 'Dry run' : 'Sync operation'} on {target.clusterName}
-            </h3>
-            <StatusBadge
-              domain="operation"
-              status={operation.phase}
-              label={outcome === 'terminated' ? 'Terminated' : undefined}
-              tone={outcome === 'terminated' ? 'warn' : undefined}
-            />
-            {operation.dryRun && <Tag>Dry run</Tag>}
-            <Tag>{operation.prune ? 'Prune' : 'No prune'}</Tag>
-            {operation.retryCount > 0 && <Tag>Retry {operation.retryCount}</Tag>}
-          </div>
-          <div className="op-summary-actions">
+      {stale}
+      <section className="op-summary" aria-labelledby={`operation-${target.id}`}>
+        <header className="op-head">
+          <h2 id={`operation-${target.id}`}>
+            {name} on {target.clusterName}
+          </h2>
+          <Status
+            domain="operation"
+            status={operation.phase}
+            label={outcome === 'terminated' ? 'Terminated' : undefined}
+            tone={outcome === 'terminated' ? 'warn' : undefined}
+          />
+          <div className="op-actions">
             {running && consoleMutations && outcome !== 'terminating' && (
-              <Button size="sm" variant="danger" onClick={() => setConfirmingTerminate(true)}>
+              <Button variant="danger" size="sm" onClick={() => setConfirmingTerminate(true)}>
                 Terminate
               </Button>
             )}
-            {canRetry && (
-              <Button
-                size="sm"
-                variant="primary"
-                icon={<RetryIcon />}
-                loading={retrying}
-                onClick={onRetry}
-              >
-                Retry
+            {!running && !offboarded && (
+              <Button size="sm" onClick={onSync}>
+                Sync…
               </Button>
             )}
-            {!running && (
-              <Button size="sm" icon={<SyncIcon />} onClick={onSync}>
-                Sync…
+            {broken && !operation.dryRun && !offboarded && (
+              <Button size="sm" variant="primary" loading={retrying} onClick={onRetry}>
+                {retryAsks ? 'Retry…' : 'Retry'}
               </Button>
             )}
           </div>
         </header>
 
-        <dl className="op-meta">
+        {broken && (
+          <div className="op-failure">
+            {operation.message && <p>{operation.message}</p>}
+            {failedStep && (
+              <p className="subtle">
+                Stopped in the {failedStep.label} phase
+                {failures.length > 0 && `, ${plural(failures.length, 'resource')} failed`}.
+              </p>
+            )}
+          </div>
+        )}
+        {running && (
+          <div className="op-progress">
+            <p className="num">
+              <strong>{operationProgressText(operation)}</strong>
+              {operation.message && <span className="muted">{operation.message}</span>}
+            </p>
+            <PhaseStepper steps={steps} />
+          </div>
+        )}
+
+        <dl className="op-facts">
           <div>
-            <dt>{running ? 'Elapsed' : 'Duration'}</dt>
+            <dt>{running ? 'Elapsed' : 'Took'}</dt>
             <dd>
               <ElapsedTime
                 startedAt={operation.startedAt}
@@ -316,77 +270,84 @@ export function OperationPanel({
           <div>
             <dt>Started</dt>
             <dd>
-              <Timestamp value={operation.startedAt} fallback="—" />
+              <Timestamp value={operation.startedAt} fallback="Not reported" />
             </dd>
           </div>
           <div>
-            <dt>Initiated by</dt>
+            <dt>By</dt>
             <dd>{initiatorLabel(operation.initiatedBy)}</dd>
           </div>
           <div>
-            <dt>Values revision</dt>
+            <dt>Values</dt>
             <dd className="mono">
               {commitUrl ? (
                 <a href={commitUrl} target="_blank" rel="noreferrer" title={valuesSha}>
-                  {shortSha(valuesSha)} ↗
+                  {shortSha(valuesSha)}
                 </a>
               ) : (
-                valuesSha || '—'
+                valuesSha || 'Not reported'
               )}
             </dd>
           </div>
+          <div>
+            <dt>Prune</dt>
+            <dd>{operation.prune ? 'On' : 'Off'}</dd>
+          </div>
+          {operation.retryCount > 0 && (
+            <div>
+              <dt>Retries</dt>
+              <dd className="num">{operation.retryCount}</dd>
+            </div>
+          )}
         </dl>
-
-        <PhaseStepper steps={steps} />
-
-        {operation.message && (
-          <p className="op-message-line" data-tone={statusToneFor(outcome)}>
-            {operation.message}
-          </p>
-        )}
       </section>
 
-      <section className="op-card op-results" aria-labelledby={`results-${target.id}`}>
-        <header className="op-results-head">
-          <h3 id={`results-${target.id}`} className="op-card-title">
-            Resources <span className="subtle tabular">{operation.resources.length}</span>
-          </h3>
-          <Switch
-            label="Failed only"
-            checked={failedOnly}
-            disabled={failures.length === 0 && !failedOnly}
-            onChange={(event) => setFailedOnly(event.target.checked)}
-          />
-        </header>
-        {rows.length > 0 ? (
-          <DataTable
-            label={`Sync results on ${target.clusterName}`}
-            columns={columns}
-            rows={rows}
-            rowKey={resourceKey}
-            rowClassName={(row) => (isFailedResource(row) ? 'is-failed' : '')}
-          />
-        ) : (
-          <EmptyState
-            compact
-            title={failedOnly ? 'No failed resources' : 'No resources reported yet'}
-            description={
-              failedOnly
-                ? 'Every resource in this operation applied cleanly.'
-                : 'Argo CD lists resources as it applies them.'
-            }
-          />
-        )}
-      </section>
+      {broken && conditions}
 
-      {facts}
+      {failures.length > 0 && (
+        <OperationResults
+          title={plural(failures.length, 'failed resource')}
+          label={`Failed resources on ${target.clusterName}`}
+          resources={failures}
+          onLogs={setLogResource}
+        />
+      )}
+      {folded && (
+        <button
+          type="button"
+          className="op-fold"
+          aria-expanded={showSettled}
+          onClick={() => setShowSettled(!showSettled)}
+        >
+          {settledLabel(settled)}
+          <ChevronDownIcon aria-hidden="true" />
+        </button>
+      )}
+      {settled.length > 0 && (!folded || showSettled) && (
+        <OperationResults
+          title={folded ? 'Other resources' : plural(settled.length, 'resource')}
+          label={`Sync results on ${target.clusterName}`}
+          resources={settled}
+          onLogs={setLogResource}
+        />
+      )}
+      {operation.resources.length === 0 && (
+        <p className="op-none">
+          {running
+            ? 'No resources reported yet. Argo CD lists them as it applies them.'
+            : 'Argo CD reported no resources for this sync.'}
+        </p>
+      )}
+
+      {!broken && conditions}
+      {images}
 
       <ConfirmDialog
         open={confirmingTerminate}
         onOpenChange={setConfirmingTerminate}
         danger
         title={`Terminate the sync on ${target.clusterName}?`}
-        description="Argo CD stops applying resources and marks the operation failed. Anything already applied stays applied, and a running hook Job is not rolled back."
+        description="Argo CD stops applying resources and marks the sync failed. Anything already applied stays applied, and a running hook Job is not rolled back."
         confirmLabel="Terminate sync"
         submittingLabel="Terminating…"
         submitting={terminating}
@@ -408,18 +369,4 @@ export function OperationPanel({
       )}
     </div>
   )
-}
-
-function statusToneFor(outcome: ReturnType<typeof operationOutcome>) {
-  switch (outcome) {
-    case 'succeeded':
-      return 'ok'
-    case 'failed':
-      return 'err'
-    case 'terminated':
-    case 'terminating':
-      return 'warn'
-    default:
-      return 'info'
-  }
 }

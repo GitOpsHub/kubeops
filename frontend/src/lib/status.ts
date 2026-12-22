@@ -1,13 +1,12 @@
 import type { ApplicationDeployment } from '../api/onboarding'
 
 /**
- * Status interpretation shared by the badges, the state delta, and the region
- * groups. Keeping it out of the components means "failed" resolves to the same
+ * Status interpretation shared by everything that draws one. Keeping it out of
+ * the components means "failed" resolves to the same
  * tone wherever it is drawn, and the mapping is testable on its own.
  */
 
 export type Tone = 'ok' | 'warn' | 'err' | 'info' | 'idle'
-export type DeltaTone = 'converged' | 'reconciling' | 'diverged' | 'unknown'
 
 /**
  * Where a status value comes from. The same word can mean different things in
@@ -111,8 +110,6 @@ const table: Record<StatusDomain, Record<string, Entry>> = {
   },
 }
 
-const brokenValues = new Set(['outofsync', 'error', 'degraded', 'missing'])
-
 export function normalise(value: string) {
   return value.trim().toLowerCase().replace(/\s+/g, '')
 }
@@ -133,49 +130,10 @@ export function statusMeta(domain: StatusDomain, value: string | null | undefine
   return { tone, label, icon, inFlight }
 }
 
-/** Argo CD workload health, as the heart glyph and graph cards colour it. */
-export function healthTone(status: string): Tone {
-  return statusMeta('health', status).tone
-}
-
-/** Argo CD sync state: matches Git, drifted, or not yet known. */
-export function syncTone(status: string): Tone {
-  return statusMeta('sync', status).tone
-}
-
-/**
- * Reads Argo CD's two axes as one verdict: converged when the loop has closed,
- * reconciling while it is still converging, diverged when the ends came apart.
- */
-export function deltaTone(syncStatus: string, healthStatus: string): DeltaTone {
-  const sync = normalise(syncStatus)
-  const health = normalise(healthStatus)
-
-  if (!sync && !health) return 'unknown'
-  if (sync === 'progressing' || health === 'progressing') return 'reconciling'
-  if (brokenValues.has(sync) || brokenValues.has(health)) return 'diverged'
-  if (sync === 'synced' && health === 'healthy') return 'converged'
-  return 'unknown'
-}
-
-const deltaTones: Record<DeltaTone, Tone> = {
-  converged: 'ok',
-  reconciling: 'info',
-  diverged: 'err',
-  unknown: 'idle',
-}
-
-/** The tone a sync/health verdict is drawn in. */
-export function deltaToneColour(delta: DeltaTone): Tone {
-  return deltaTones[delta]
-}
-
-/**
- * Never a status colour: a green "prod" beside a red "failed" reads as health.
- * Only production is singled out, because that is where care is due.
- */
-export function environmentTone(environment: string): Tone {
-  return environment === 'prod' ? 'info' : 'idle'
+/** The status as a word in running UI text: the label, in sentence case. */
+export function statusWord(domain: StatusDomain, value: string | null | undefined) {
+  const { label } = statusMeta(domain, value)
+  return label === 'Out of Sync' ? 'Out of sync' : label
 }
 
 /**
@@ -192,26 +150,64 @@ export function clusterStatus(cluster: { status: string; removedAt: string | nul
   return statusMeta('cluster', status).tone === 'ok' ? 'active' : status
 }
 
-/** Groups deployment targets by region, sorted, with unset regions labelled. */
-export function groupByRegion(targets: ApplicationDeployment[]) {
-  const groups = new Map<string, ApplicationDeployment[]>()
-  for (const target of targets) {
-    const region = target.region || 'no region'
-    const existing = groups.get(region)
-    if (existing) existing.push(target)
-    else groups.set(region, [target])
-  }
-  return [...groups.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([region, items]) => ({ region, targets: items }))
+// Worst first. Unknown outranks Degraded: a target KubeOps cannot read may be
+// hiding any of the states below it.
+const healthOrder = ['unknown', 'degraded', 'missing', 'progressing', 'suspended', 'healthy']
+const syncOrder = ['outofsync', 'progressing', 'unknown', 'synced']
+
+function rankIn(order: string[], value: string | null | undefined) {
+  const index = order.indexOf(normalise(value ?? ''))
+  // An empty or unrecognised value tells us nothing, which is what Unknown means.
+  return index === -1 ? order.indexOf('unknown') : index
 }
 
-/** The one sync/health pair worth showing when a row is collapsed. */
+/** Severity of an Argo CD health status; 0 is the worst. */
+export function healthRank(status: string | null | undefined) {
+  return rankIn(healthOrder, status)
+}
+
+/** Severity of an Argo CD sync status; 0 is the worst. */
+export function syncRank(status: string | null | undefined) {
+  return rankIn(syncOrder, status)
+}
+
+type RankedTarget = Pick<
+  ApplicationDeployment,
+  'status' | 'healthStatus' | 'syncStatus' | 'clusterName'
+>
+
+/** Worst target first: a failed rollout, then health, then sync, then name. */
+export function compareTargets(a: RankedTarget, b: RankedTarget) {
+  return (
+    Number(b.status === 'failed') - Number(a.status === 'failed') ||
+    healthRank(a.healthStatus) - healthRank(b.healthStatus) ||
+    syncRank(a.syncStatus) - syncRank(b.syncStatus) ||
+    a.clusterName.localeCompare(b.clusterName)
+  )
+}
+
+/** The target to look at first, or undefined when there are none. */
+export function worstTarget<T extends RankedTarget>(targets: T[]): T | undefined {
+  return [...targets].sort(compareTargets)[0]
+}
+
+/**
+ * The sync/health pair a collapsed release shows. Each axis takes its own worst
+ * value: one target may be drifted while another is degraded, and reading both
+ * from a single target would hide one of the two.
+ */
 export function rollupState(targets: ApplicationDeployment[]) {
   if (targets.length === 0) return { syncStatus: '', healthStatus: '' }
-  const worst =
-    targets.find((target) => target.status === 'failed') ??
-    targets.find((target) => target.status === 'progressing' || target.status === 'creating') ??
-    targets[0]
-  return { syncStatus: worst.syncStatus, healthStatus: worst.healthStatus }
+  const worst = (rank: (value: string) => number, values: string[]) =>
+    values.reduce((current, value) => (rank(value) < rank(current) ? value : current))
+  return {
+    syncStatus: worst(
+      syncRank,
+      targets.map((target) => target.syncStatus),
+    ),
+    healthStatus: worst(
+      healthRank,
+      targets.map((target) => target.healthStatus),
+    ),
+  }
 }

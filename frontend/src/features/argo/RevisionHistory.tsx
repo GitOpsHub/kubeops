@@ -2,15 +2,16 @@ import { useCallback, useMemo, useState } from 'react'
 import { getValuesRevisions, type ArgoAppStatus, type ValuesRevision } from '../../api/argo'
 import { ApiError } from '../../api/client'
 import type { ApplicationOnboarding } from '../../api/onboarding'
-import { CommitIcon, InfoIcon, RetryIcon } from '../../components/icons'
+import { Banner } from '../../components/ui/Banner'
 import { Button } from '../../components/ui/Button'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { ErrorState } from '../../components/ui/ErrorState'
 import { LoadingState } from '../../components/ui/LoadingState'
+import { Section } from '../../components/ui/Section'
 import { Timestamp } from '../../components/ui/Timestamp'
 import { usePolledResource } from '../../hooks/usePolledResource'
 import { shortSha } from './operation-phases'
-import { deploysByCommit } from './revision-history'
+import { deploysByCommit, deployState } from './revision-history'
 import { RollbackDialog } from './RollbackDialog'
 import { ValuesDiff } from './ValuesDiff'
 import './argo.css'
@@ -47,7 +48,7 @@ export function RevisionHistory({ record, statuses, consoleMutations, onRolledBa
     if (query.error instanceof ApiError && query.error.status === 422) {
       return (
         <EmptyState
-          icon={<CommitIcon />}
+          titleAs="h2"
           title="Values history is unavailable"
           description={`${query.error.message}. History and rollback need a GitHub values repository with a release-scoped values file.`}
         />
@@ -55,6 +56,7 @@ export function RevisionHistory({ record, statuses, consoleMutations, onRolledBa
     }
     return (
       <ErrorState
+        titleAs="h2"
         title="Values history could not be loaded"
         message={query.error.message}
         onRetry={() => void query.reload()}
@@ -70,7 +72,7 @@ export function RevisionHistory({ record, statuses, consoleMutations, onRolledBa
   if (commits.length === 0) {
     return (
       <EmptyState
-        icon={<CommitIcon />}
+        titleAs="h2"
         title="No commits to this values file yet"
         description={`${list.path} has no history on ${list.branch}.`}
       />
@@ -78,23 +80,32 @@ export function RevisionHistory({ record, statuses, consoleMutations, onRolledBa
   }
 
   return (
-    <div className="revisions">
-      <header className="revisions-head">
-        <div>
-          <h3 className="revisions-title">
-            <span className="mono">{list.path}</span> on <span className="mono">{list.branch}</span>
-          </h3>
-          <p className="subtle">
-            Newest first. Badges show which commit each cluster's latest Argo CD deploy shipped.
-          </p>
-        </div>
-        <Button size="sm" variant="ghost" icon={<RetryIcon />} onClick={() => void query.reload()}>
+    <Section
+      flush
+      className="revisions"
+      title="Values history"
+      meta={
+        <>
+          <span className="mono">{list.path}</span> on <span className="mono">{list.branch}</span>
+        </>
+      }
+      actions={
+        <Button size="sm" loading={query.refreshing} onClick={() => void query.reload()}>
           Refresh
         </Button>
-      </header>
+      }
+    >
+      {query.error && (
+        <Banner
+          tone="error"
+          title="Values history could not be refreshed"
+          onRetry={() => void query.reload()}
+        >
+          {query.error.message}
+        </Banner>
+      )}
       {!canRollBack && (
         <p className="revisions-note" role="note">
-          <InfoIcon aria-hidden="true" />
           {offboarded
             ? 'This release is offboarded, so there is nothing to roll back.'
             : 'Rollback is turned off on this KubeOps server (ONBOARDING_CONSOLE_MUTATIONS=false). History and diffs stay available.'}
@@ -102,51 +113,28 @@ export function RevisionHistory({ record, statuses, consoleMutations, onRolledBa
       )}
       <ol className="revision-list" aria-label="Values revisions">
         {commits.map((commit) => {
-          const onCommit = deploys.get(commit.sha) ?? []
-          const live = onCommit.filter((deploy) => deploy.live)
-          const earlier = onCommit.filter((deploy) => !deploy.live)
+          const deployed = deployState(deploys.get(commit.sha) ?? [], record.targets.length)
           const isCurrent = commit.sha === current?.sha
           const showingDiff = diffOpen === commit.sha
           return (
-            <li
-              key={commit.sha}
-              className={`revision${isCurrent ? ' is-current' : ''}${live.length > 0 ? ' is-live' : ''}`}
-            >
-              <span className="revision-marker" aria-hidden="true" />
-              <div className="revision-body">
-                <div className="revision-headline">
-                  <strong className="revision-message">{commit.message}</strong>
-                  {isCurrent && (
-                    <span className="revision-badge" data-tone="accent">
-                      Current
-                    </span>
-                  )}
-                  {live.map((deploy) => (
-                    <span key={deploy.targetId} className="revision-badge" data-tone="ok">
-                      Live on {deploy.clusterName}
-                    </span>
-                  ))}
-                  {earlier.map((deploy) => (
-                    <span key={deploy.targetId} className="revision-badge" data-tone="idle">
-                      Was on {deploy.clusterName}
-                    </span>
-                  ))}
-                </div>
-                <div className="revision-meta">
+            <li key={commit.sha} className="revision">
+              <div className="revision-copy">
+                <strong className="revision-message">{commit.message}</strong>
+                <span className="revision-meta">
                   <a className="mono" href={commit.url} target="_blank" rel="noreferrer">
                     {shortSha(commit.sha)}
                   </a>
                   <span>{commit.author || 'Unknown author'}</span>
-                  <Timestamp value={commit.committedAt} fallback="—" />
-                </div>
-                {showingDiff && current && (
-                  <ValuesDiff
-                    onboardingId={record.id}
-                    fromSha={commit.sha}
-                    toSha={current.sha}
-                    toLabel={`Current (${shortSha(current.sha)})`}
-                    label={`Values diff from ${shortSha(commit.sha)} to the current commit`}
-                  />
+                  <Timestamp value={commit.committedAt} fallback="Time not reported" />
+                </span>
+              </div>
+              <div className="revision-state">
+                {isCurrent && <span>Current</span>}
+                {deployed?.live && <strong>{deployed.text}</strong>}
+                {deployed && !deployed.live && (
+                  <span>
+                    {deployed.text} <Timestamp value={deployed.at} />
+                  </span>
                 )}
               </div>
               {!isCurrent && current && (
@@ -166,9 +154,20 @@ export function RevisionHistory({ record, statuses, consoleMutations, onRolledBa
                       aria-label={`Roll back to ${shortSha(commit.sha)}`}
                       onClick={() => setRollingBack(commit)}
                     >
-                      Roll back to this
+                      Roll back
                     </Button>
                   )}
+                </div>
+              )}
+              {showingDiff && current && (
+                <div className="revision-diff">
+                  <ValuesDiff
+                    onboardingId={record.id}
+                    fromSha={commit.sha}
+                    toSha={current.sha}
+                    toLabel={`Current (${shortSha(current.sha)})`}
+                    label={`Values diff from ${shortSha(commit.sha)} to the current commit`}
+                  />
                 </div>
               )}
             </li>
@@ -191,6 +190,6 @@ export function RevisionHistory({ record, statuses, consoleMutations, onRolledBa
           onCommitted={() => void query.reload()}
         />
       )}
-    </div>
+    </Section>
   )
 }

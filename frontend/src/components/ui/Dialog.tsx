@@ -47,6 +47,17 @@ type DialogProps = {
   children: ReactNode
 }
 
+/**
+ * What to focus once a dialog opened from `active` closes. A menu item is gone
+ * by then, so the button that opened its menu stands in for it; Radix labels a
+ * menu by its trigger, which is how the two are matched.
+ */
+function returnTarget(active: HTMLElement): HTMLElement {
+  const menu = active.closest('[role="menu"]')
+  const trigger = document.getElementById(menu?.getAttribute('aria-labelledby') ?? '')
+  return trigger ?? active
+}
+
 export function Dialog({
   open,
   onOpenChange,
@@ -83,7 +94,7 @@ export function Dialog({
     if (!open) return
     const active = document.activeElement as HTMLElement | null
     if (active && !contentRef.current?.contains(active)) {
-      restoreTo.current = active
+      restoreTo.current = returnTarget(active)
     }
   }, [open])
 

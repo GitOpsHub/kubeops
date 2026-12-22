@@ -39,7 +39,7 @@ function stubViewport(width: number) {
 }
 
 describe('app shell', () => {
-  it('marks the current section in the sidebar and the breadcrumb', async () => {
+  it('marks the section in the sidebar, and adds a breadcrumb below the top level', async () => {
     mockAPI({ applications: [buildApplication()] })
     const user = userEvent.setup()
     renderApp('/clusters')
@@ -49,14 +49,15 @@ describe('app shell', () => {
       'aria-current',
       'page',
     )
-    const breadcrumb = screen.getByRole('navigation', { name: 'Breadcrumb' })
-    expect(within(breadcrumb).getByText('Clusters')).toHaveAttribute('aria-current', 'page')
+    // The sidebar and the heading already say so; a breadcrumb would be a third.
+    expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).not.toBeInTheDocument()
 
     await user.click(within(nav).getByRole('link', { name: 'Applications' }))
     await user.click(await screen.findByRole('link', { name: 'payments-api' }))
 
     // The detail breadcrumb links back to the section and names the application.
     await screen.findByRole('heading', { name: 'payments-api', level: 1 })
+    const breadcrumb = screen.getByRole('navigation', { name: 'Breadcrumb' })
     expect(within(breadcrumb).getByRole('link', { name: 'Applications' })).toHaveAttribute(
       'href',
       '/applications',
@@ -100,12 +101,50 @@ describe('app shell', () => {
     })
   })
 
-  it('reports a failed latest sync in the sidebar readout', async () => {
-    mockAPI({ syncRuns: [buildSyncRun({ status: 'failed', error: 'AccessDenied' })] })
+  it('names a source that failed even while another is syncing', async () => {
+    mockAPI({
+      syncRuns: [
+        buildSyncRun({ id: 'run-2', sourceId: 'gcp', sourceName: 'GCP Data', status: 'running' }),
+        buildSyncRun({ id: 'run-1', status: 'failed', error: 'AccessDenied' }),
+      ],
+    })
     renderApp('/applications')
 
-    const sidebar = screen.getByRole('complementary', { name: 'Sidebar' })
-    expect(await within(sidebar).findByText('Sync failed')).toBeInTheDocument()
+    expect(
+      await screen.findByRole('button', { name: /^Sync status: AWS Platform failed/ }),
+    ).toBeInTheDocument()
+  })
+
+  it('says when sync activity cannot be loaded', async () => {
+    const { fetchMock } = mockAPI()
+    const original = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (request, init) =>
+      String(request).includes('/sync-runs')
+        ? Response.json({ error: 'database is unavailable' }, { status: 503 })
+        : original(request, init),
+    )
+    renderApp('/applications')
+
+    expect(
+      await screen.findByRole('button', { name: 'Sync status: Sync status unavailable' }),
+    ).toBeInTheDocument()
+  })
+
+  it('moves focus into the page after a navigation, but not after a filter', async () => {
+    mockAPI()
+    const user = userEvent.setup()
+    renderApp('/clusters')
+    const nav = screen.getByRole('navigation', { name: 'Primary' })
+    // The first page is the browser's to announce.
+    expect(screen.getByRole('main')).not.toHaveFocus()
+
+    await user.click(within(nav).getByRole('link', { name: 'Cloud sources' }))
+    await screen.findByRole('heading', { name: 'Cloud sources', level: 1 })
+    expect(screen.getByRole('main')).toHaveFocus()
+
+    await user.click(within(nav).getByRole('link', { name: 'Clusters' }))
+    await user.click(await screen.findByRole('radio', { name: /^EKS/ }))
+    expect(screen.getByRole('main')).not.toHaveFocus()
   })
 
   it('contains a page crash to the content area', async () => {
@@ -151,43 +190,51 @@ describe('app shell', () => {
     expect(document.querySelector('.app-shell')).not.toHaveClass('is-collapsed')
   })
 
-  it('groups the navigation and marks only the onboarding item on its page', async () => {
+  it('has four places, and keeps Applications current while onboarding', async () => {
     mockAPI()
     renderApp('/applications/new')
 
     const nav = screen.getByRole('navigation', { name: 'Primary' })
-    const operate = within(nav).getByRole('list', { name: 'Operate' })
-    expect(within(operate).getByRole('link', { name: 'Onboard application' })).toHaveAttribute(
+    expect(
+      within(nav)
+        .getAllByRole('link')
+        .map((link) => link.textContent),
+    ).toEqual(['Overview', 'Applications', 'Clusters', 'Cloud sources'])
+    expect(within(nav).getByRole('link', { name: 'Applications' })).toHaveAttribute(
       'aria-current',
       'page',
     )
-    expect(within(operate).getByRole('link', { name: 'Applications' })).not.toHaveAttribute(
-      'aria-current',
-    )
-    const inventory = within(nav).getByRole('list', { name: 'Inventory' })
-    expect(
-      within(inventory)
-        .getAllByRole('link')
-        .map((link) => link.textContent),
-    ).toEqual(['Clusters', 'Cloud sources'])
+  })
+
+  it('names the page in the top bar on a phone', async () => {
+    stubViewport(390)
+    mockAPI()
+    renderApp('/clusters')
+
+    expect(within(screen.getAllByRole('banner')[0]).getByText('Clusters')).toBeInTheDocument()
   })
 
   it('shows recent sync runs in the header menu and links to their source', async () => {
     mockAPI({
       syncRuns: [
         buildSyncRun({ id: 'run-2', status: 'running' }),
-        buildSyncRun({ id: 'run-1', status: 'failed', sourceName: 'Google Cloud Platform' }),
+        buildSyncRun({
+          id: 'run-1',
+          status: 'succeeded',
+          sourceId: 'gcp-platform',
+          sourceName: 'Google Cloud Platform',
+        }),
       ],
     })
     const user = userEvent.setup()
     renderApp()
 
-    const trigger = await screen.findByRole('button', { name: 'Sync status: Sync running' })
+    const trigger = await screen.findByRole('button', { name: 'Sync status: Syncing AWS Platform' })
     await user.click(trigger)
     const menu = await screen.findByRole('menu')
     expect(within(menu).getAllByRole('menuitem')).toHaveLength(3)
     expect(within(menu).getByRole('menuitem', { name: /Google Cloud Platform/ })).toHaveTextContent(
-      'Failed',
+      'Succeeded',
     )
 
     await user.click(within(menu).getByRole('menuitem', { name: 'View cloud sources' }))
@@ -209,16 +256,17 @@ describe('app shell', () => {
     const user = userEvent.setup()
     renderApp('/clusters')
 
-    const sidebar = screen.getByRole('complementary', { name: 'Sidebar' })
-    expect(await within(sidebar).findByText('Syncing sources…')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Sync status: Syncing…' })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('button', { name: 'Sync status: Syncing sources' }),
+    ).toBeInTheDocument()
 
     const run = buildSyncRun({ id: 'run-auto', trigger: 'auto', status: 'failed' })
     state.syncRuns = [run, ...state.syncRuns]
     finish(Response.json({ items: [run], intervalSeconds: 600 }))
-    expect(await within(sidebar).findByText('Sync failed')).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: /^Sync status: Sync failed/ }))
+    await user.click(
+      await screen.findByRole('button', { name: /^Sync status: AWS Platform failed/ }),
+    )
     expect(await screen.findByText('Sources sync automatically every 10 min.')).toBeInTheDocument()
     expect(screen.getByRole('menuitem', { name: /Automatic/ })).toBeInTheDocument()
   })

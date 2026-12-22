@@ -1,19 +1,29 @@
-import { useCallback, useMemo, useState } from 'react'
-import { getTargetEvents, type EventFilter } from '../../api/argo'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { getTargetEvents, type EventFilter, type KubeEvent } from '../../api/argo'
 import type { ApplicationDeployment } from '../../api/onboarding'
-import { KubernetesResourceIcon } from '../../components/KubernetesResourceIcon'
-import { EmptyIcon } from '../../components/icons'
+import { ChevronDownIcon } from '../../components/icons'
+import { Banner } from '../../components/ui/Banner'
 import { Button } from '../../components/ui/Button'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { ErrorState } from '../../components/ui/ErrorState'
-import { Select, Switch } from '../../components/ui/Field'
+import { Switch } from '../../components/ui/Field'
+import { FilterMenu } from '../../components/ui/FilterMenu'
 import { LoadingState } from '../../components/ui/LoadingState'
 import { RefreshIndicator } from '../../components/ui/RefreshIndicator'
 import { SearchInput } from '../../components/ui/SearchInput'
-import { StatusDot } from '../../components/ui/StatusDot'
+import { StatusMark } from '../../components/ui/StatusMark'
 import { Timestamp } from '../../components/ui/Timestamp'
+import { Toolbar } from '../../components/ui/Toolbar'
 import { usePolledResource } from '../../hooks/usePolledResource'
-import { eventKinds, filterEvents, groupEvents, isWarning } from './events'
+import { plural } from '../../lib/format'
+import {
+  eventKinds,
+  filterEvents,
+  groupEvents,
+  isWarning,
+  splitEvents,
+  type EventGroup,
+} from './events'
 import './argo.css'
 
 const pollIntervalMs = 15_000
@@ -24,6 +34,69 @@ type Props = {
   /** Narrows the feed to one object, e.g. from a resource's Info panel. */
   scope?: EventFilter
   onClearScope?: () => void
+  /** Told how many warnings the application has, each time they are read. */
+  onWarnings?: (count: number) => void
+}
+
+function EventRow({ event }: { event: KubeEvent }) {
+  const warning = isWarning(event)
+  // Both ends only when they differ: one event has one time.
+  const spans = event.count > 1 && event.firstSeen && event.firstSeen !== event.lastSeen
+  return (
+    <li className="event-row" data-tone={warning ? 'warn' : 'idle'}>
+      <StatusMark tone={warning ? 'warn' : 'idle'} label={warning ? 'Warning' : 'Normal'} />
+      <strong className="event-reason">{event.reason}</strong>
+      <p className="event-message">{event.message}</p>
+      <span className="event-meta num">
+        {event.count > 1 && <span>{plural(event.count, 'time')}</span>}
+        <Timestamp value={event.lastSeen ?? event.firstSeen} fallback="Time not reported" />
+        {spans && (
+          <span className="subtle">
+            first <Timestamp value={event.firstSeen} />
+          </span>
+        )}
+      </span>
+    </li>
+  )
+}
+
+function EventObject({ group, startOpen }: { group: EventGroup; startOpen: boolean }) {
+  const { warnings, normal } = splitEvents(group)
+  // Follows `startOpen` until the reader chooses.
+  const [choice, setChoice] = useState<boolean | null>(null)
+  const open = choice ?? startOpen
+  return (
+    <section
+      className="event-group"
+      aria-label={`${group.object.kind} ${group.object.name}`.trim()}
+    >
+      <header className="event-group-head">
+        <h2>
+          <span className="event-group-kind">{group.object.kind}</span> {group.object.name}
+        </h2>
+        {group.warnings > 0 && (
+          <span className="event-warnings num">{plural(group.warnings, 'warning')}</span>
+        )}
+        {normal.length > 0 && (
+          <button
+            type="button"
+            className="event-toggle"
+            aria-expanded={open}
+            aria-label={`${plural(normal.length, 'normal event')} for ${group.object.name}`}
+            onClick={() => setChoice(!open)}
+          >
+            {plural(normal.length, 'normal event')}
+            <ChevronDownIcon aria-hidden="true" />
+          </button>
+        )}
+      </header>
+      <ol className="event-list">
+        {[...warnings, ...(open ? normal : [])].map((event, index) => (
+          <EventRow key={`${event.reason}-${event.lastSeen}-${index}`} event={event} />
+        ))}
+      </ol>
+    </section>
+  )
 }
 
 /**
@@ -31,7 +104,7 @@ type Props = {
  * Application's own events (sync started, resource updated, health changed);
  * with one, a single object's.
  */
-export function EventsFeed({ onboardingId, target, scope, onClearScope }: Props) {
+export function EventsFeed({ onboardingId, target, scope, onClearScope, onWarnings }: Props) {
   const [warningsOnly, setWarningsOnly] = useState(false)
   const [kind, setKind] = useState('')
   const [search, setSearch] = useState('')
@@ -52,10 +125,31 @@ export function EventsFeed({ onboardingId, target, scope, onClearScope }: Props)
   const warnings = events.filter(isWarning).length
   const filtered = warningsOnly || kind !== '' || search.trim() !== ''
   const scoped = Boolean(scope && (scope.uid || scope.name))
+  // One object's events say nothing about the application's total.
+  const total = query.data && !scoped ? warnings : undefined
+  useEffect(() => {
+    if (total !== undefined) onWarnings?.(total)
+  }, [total, onWarnings])
   // A link may carry only the uid (the resource Info panel's does), so the
   // object is named from what came back when the link did not name it.
   const named = scope?.name ? scope : events[0]?.object
   const scopeLabel = [named?.kind, named?.name].filter(Boolean).join(' ') || 'one resource'
+  // Ordinary events fold away only when there is trouble to read first, and
+  // never when they are what was searched for.
+  const startOpen = warnings === 0 || filtered || scoped
+
+  const shown = visible.reduce((sum, group) => sum + group.events.length, 0)
+  const summary = !query.data
+    ? ''
+    : filtered
+      ? `${shown} of ${plural(events.length, 'event')}`
+      : `${plural(events.length, 'event')}${warnings > 0 ? `, ${plural(warnings, 'warning')}` : ''}`
+
+  function clearFilters() {
+    setWarningsOnly(false)
+    setKind('')
+    setSearch('')
+  }
 
   let body
   if (query.loading) {
@@ -63,6 +157,7 @@ export function EventsFeed({ onboardingId, target, scope, onClearScope }: Props)
   } else if (query.error && !query.data) {
     body = (
       <ErrorState
+        titleAs="h2"
         title="Events could not be loaded"
         message={query.error.message}
         onRetry={() => void query.reload()}
@@ -72,7 +167,7 @@ export function EventsFeed({ onboardingId, target, scope, onClearScope }: Props)
     body = (
       <EmptyState
         compact
-        icon={<EmptyIcon />}
+        titleAs="h2"
         title="No recent events"
         description="Kubernetes keeps events for about an hour, so a quiet application has none. Events appear here as Argo CD syncs and the cluster reacts."
       />
@@ -81,70 +176,16 @@ export function EventsFeed({ onboardingId, target, scope, onClearScope }: Props)
     body = (
       <EmptyState
         compact
+        titleAs="h2"
         title="No events match these filters"
         description="Try a different kind or search, or show every event type."
-        action={
-          <Button
-            size="sm"
-            onClick={() => {
-              setWarningsOnly(false)
-              setKind('')
-              setSearch('')
-            }}
-          >
-            Clear filters
-          </Button>
-        }
+        action={<Button onClick={clearFilters}>Clear filters</Button>}
       />
     )
   } else {
-    body = (
-      <div className="event-groups">
-        {visible.map((group) => (
-          <section
-            key={group.key}
-            className="event-group"
-            aria-label={`${group.object.kind} ${group.object.name}`}
-          >
-            <header className="event-group-head">
-              <KubernetesResourceIcon kind={group.object.kind} />
-              <span className="event-group-kind">{group.object.kind}</span>
-              <strong className="mono truncate">{group.object.name}</strong>
-              {group.warnings > 0 && (
-                <span className="event-warnings" data-tone="warn">
-                  {group.warnings} {group.warnings === 1 ? 'warning' : 'warnings'}
-                </span>
-              )}
-            </header>
-            <ol className="event-list">
-              {group.events.map((event, index) => (
-                <li
-                  key={`${event.reason}-${event.lastSeen}-${index}`}
-                  className="event-row"
-                  data-tone={isWarning(event) ? 'warn' : 'idle'}
-                >
-                  <StatusDot
-                    tone={isWarning(event) ? 'warn' : 'idle'}
-                    size="sm"
-                    label={isWarning(event) ? 'Warning' : 'Normal'}
-                  />
-                  <strong className="event-reason">{event.reason}</strong>
-                  <p className="event-message">{event.message}</p>
-                  <span className="event-meta">
-                    {event.count > 1 && (
-                      <span className="event-count tabular" title={`Seen ${event.count} times`}>
-                        ×{event.count}
-                      </span>
-                    )}
-                    <Timestamp value={event.lastSeen ?? event.firstSeen} fallback="—" />
-                  </span>
-                </li>
-              ))}
-            </ol>
-          </section>
-        ))}
-      </div>
-    )
+    body = visible.map((group) => (
+      <EventObject key={group.key} group={group} startOpen={startOpen} />
+    ))
   }
 
   return (
@@ -152,52 +193,59 @@ export function EventsFeed({ onboardingId, target, scope, onClearScope }: Props)
       {scoped && (
         <div className="events-scope" role="note">
           <span>
-            Showing events for <strong className="mono">{scopeLabel}</strong>
+            Showing events for <strong>{scopeLabel}</strong>
           </span>
           {onClearScope && (
-            <Button size="sm" variant="ghost" onClick={onClearScope}>
+            <Button size="sm" onClick={onClearScope}>
               Show application events
             </Button>
           )}
         </div>
       )}
-      <div className="events-toolbar">
-        <SearchInput
-          label="Search events"
-          placeholder="Search reason, message, object"
-          value={search}
-          onChange={setSearch}
-          className="events-search"
-        />
-        <Select
-          aria-label="Kind"
-          value={kind}
-          onChange={(event) => setKind(event.target.value)}
-          className="events-kind"
+      <Toolbar
+        label="Filter events"
+        search={
+          <SearchInput
+            label="Search events"
+            placeholder="Reason, message or object"
+            value={search}
+            onChange={setSearch}
+          />
+        }
+        filters={
+          <>
+            <FilterMenu
+              label="Kind"
+              allLabel="All"
+              value={kind}
+              onChange={setKind}
+              options={kinds.map((item) => ({ value: item, label: item }))}
+            />
+            <Switch
+              label="Warnings only"
+              checked={warningsOnly}
+              onChange={(event) => setWarningsOnly(event.target.checked)}
+            />
+          </>
+        }
+        summary={summary}
+        end={
+          <RefreshIndicator
+            lastUpdated={query.lastUpdated}
+            refreshing={query.refreshing}
+            failed={Boolean(query.error)}
+          />
+        }
+      />
+      {query.error && query.data && (
+        <Banner
+          tone="error"
+          title="Events could not be refreshed"
+          onRetry={() => void query.reload()}
         >
-          <option value="">All kinds</option>
-          {kinds.map((item) => (
-            <option key={item} value={item}>
-              {item}
-            </option>
-          ))}
-        </Select>
-        <Switch
-          label="Warnings only"
-          checked={warningsOnly}
-          onChange={(event) => setWarningsOnly(event.target.checked)}
-        />
-        <span className="events-count subtle tabular">
-          {events.length} {events.length === 1 ? 'event' : 'events'}
-          {warnings > 0 && ` · ${warnings} ${warnings === 1 ? 'warning' : 'warnings'}`}
-          {filtered && ` · ${visible.reduce((sum, group) => sum + group.events.length, 0)} shown`}
-        </span>
-        <RefreshIndicator
-          lastUpdated={query.lastUpdated}
-          refreshing={query.refreshing}
-          failed={Boolean(query.error)}
-        />
-      </div>
+          {query.error.message}
+        </Banner>
+      )}
       {body}
     </div>
   )

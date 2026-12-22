@@ -4,23 +4,16 @@ import {
   type ApplicationOnboarding,
   type OnboardingStatus,
 } from '../../api/onboarding'
+import { compareEnvironments } from '../../lib/environments'
 
 /**
  * An "application" in the UI is every onboarding that shares a name: one per
- * environment and region. The API returns releases, so the list, the tiles,
- * and the overview all group them here the same way.
+ * environment and region. The API returns releases, so both views of the list
+ * and the command palette group them here the same way.
  */
-
-export const environmentOrder = ['dev', 'qa', 'prod']
 
 export type SortKey = 'name' | 'targets' | 'status'
 export type SortDirection = 'asc' | 'desc'
-
-export const sortLabels: Record<SortKey, string> = {
-  name: 'Name',
-  targets: 'Releases',
-  status: 'Status',
-}
 
 // Worst first: the reason to sort by status is to find what is broken.
 export const statusSeverity: Record<OnboardingStatus, number> = {
@@ -52,13 +45,12 @@ function uniqueSorted(values: string[]) {
   return [...new Set(values.filter(Boolean))].sort((left, right) => left.localeCompare(right))
 }
 
-export function compareEnvironments(left: string, right: string) {
-  const leftIndex = environmentOrder.indexOf(left)
-  const rightIndex = environmentOrder.indexOf(right)
-  if (leftIndex === -1 && rightIndex === -1) return left.localeCompare(right)
-  if (leftIndex === -1) return 1
-  if (rightIndex === -1) return -1
-  return leftIndex - rightIndex
+/** The most recent of some API timestamps, by moment rather than by text. */
+function latest(timestamps: string[]) {
+  return timestamps.reduce(
+    (newest, value) => (new Date(value).getTime() > new Date(newest).getTime() ? value : newest),
+    timestamps[0],
+  )
 }
 
 export type TargetRow = {
@@ -147,6 +139,7 @@ export function groupApplications(records: ApplicationOnboarding[]) {
         .sort(compareEnvironments),
       regions: uniqueSorted(recordsByScope.map((record) => record.region)),
       platformIds: uniqueSorted(targets.map((target) => target.sourceId)),
+      updatedAt: latest(recordsByScope.map((record) => record.updatedAt)),
       status: groupStatus(recordsByScope),
     }
   })
@@ -174,10 +167,4 @@ export function compareGroups(left: ApplicationGroup, right: ApplicationGroup, k
     )
   }
   return left.name.localeCompare(right.name)
-}
-
-export function namespaceLabel(group: ApplicationGroup) {
-  return group.namespaces.length === 1
-    ? group.namespaces[0]
-    : `${group.namespaces.length} namespaces`
 }

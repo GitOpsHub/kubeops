@@ -1,6 +1,6 @@
-import { useId, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { ChartTable } from './ChartTable'
-import { colorVar, formatCount, useElementWidth, useEntrance, type ChartColor } from './chart-utils'
+import { colorVar, formatCount, useElementWidth, type ChartColor } from './chart-utils'
 import { bandScale, isFiniteNumber, linearScale, niceTicks, tickIndexes } from './scale'
 import './charts.css'
 
@@ -34,7 +34,6 @@ type Props = {
 
 const margin = { top: 8, right: 8, bottom: 24 }
 const maxBarWidth = 24
-const cornerRadius = 4
 const surfaceGap = 2
 
 const dayFormat = new Intl.DateTimeFormat(undefined, {
@@ -75,8 +74,6 @@ export function TimeSeries({
   emptyLabel = 'No data for this period',
 }: Props) {
   const [frameRef, width] = useElementWidth<HTMLDivElement>(640)
-  const entering = useEntrance()
-  const clipId = useId()
   const [active, setActive] = useState<number | null>(null)
   const hitRefs = useRef<(SVGRectElement | null)[]>([])
 
@@ -181,13 +178,7 @@ export function TimeSeries({
         return {
           id: entry.id,
           tone: entry.tone,
-          path: barPath(
-            center(index) - barWidth / 2,
-            top,
-            barWidth,
-            bottom - top,
-            level === drawn.length - 1,
-          ),
+          path: barPath(center(index) - barWidth / 2, top, barWidth, bottom - top),
         }
       })
       .filter((segment) => segment.path)
@@ -312,7 +303,7 @@ export function TimeSeries({
                 y2={plotBottom}
               />
             )}
-            <g className={entering ? 'time-series-bars is-entering' : 'time-series-bars'}>
+            <g className="time-series-bars">
               {stacks.flatMap((stack, index) =>
                 stack.map((segment) => (
                   <path
@@ -324,12 +315,7 @@ export function TimeSeries({
                 )),
               )}
             </g>
-            {entering && (
-              <clipPath id={clipId}>
-                <rect className="chart-reveal" x={0} y={0} width={width} height={height} />
-              </clipPath>
-            )}
-            <g clipPath={entering ? `url(#${clipId})` : undefined}>
+            <g>
               {paths.map(({ entry, line, area }) => (
                 <g key={entry.id} style={{ '--series': colorVar(entry.tone) } as CSSProperties}>
                   {area && <path className="time-series-area" d={area} />}
@@ -401,17 +387,8 @@ export function TimeSeries({
   )
 }
 
-/** A bar anchored square on its baseline, with a rounded data end when it tops the stack. */
-function barPath(left: number, top: number, width: number, height: number, rounded: boolean) {
+/** A square bar on its baseline; empty when it has no area. */
+function barPath(left: number, top: number, width: number, height: number) {
   if (!(height > 0) || !(width > 0)) return ''
-  const r = rounded ? Math.min(cornerRadius, width / 2, height) : 0
-  const right = left + width
-  const bottom = top + height
-  if (r === 0) return `M${left} ${bottom}V${top}H${right}V${bottom}Z`
-  return (
-    `M${left} ${bottom}V${top + r}` +
-    `Q${left} ${top} ${left + r} ${top}` +
-    `H${right - r}Q${right} ${top} ${right} ${top + r}` +
-    `V${bottom}Z`
-  )
+  return `M${left} ${top + height}V${top}H${left + width}V${top + height}Z`
 }

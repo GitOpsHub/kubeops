@@ -2,20 +2,21 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import type { Cluster } from '../../api/inventory'
 import { ProviderLogo } from '../../components/BrandIcons'
-import { ClusterIcon, ErrorIcon, SearchIcon } from '../../components/icons'
-import { StatusBadge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { buttonClass } from '../../components/ui/button-class'
+import { DataTable, type Column } from '../../components/ui/DataTable'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { ErrorState } from '../../components/ui/ErrorState'
 import { Switch } from '../../components/ui/Field'
 import { LoadingState } from '../../components/ui/LoadingState'
 import { SearchInput } from '../../components/ui/SearchInput'
+import { Status } from '../../components/ui/Status'
+import { Timestamp } from '../../components/ui/Timestamp'
+import { Toolbar } from '../../components/ui/Toolbar'
 import { plural } from '../../lib/format'
-import { providerLabels, providerNames, providers } from '../../lib/providers'
+import { providerLabels } from '../../lib/providers'
 import { clusterStatus } from '../../lib/status'
 import { clusterInRegion, matchesSearch } from './onboarding-wizard'
-import '../../components/ui/DataTable.css'
 
 type Props = {
   clusters: Cluster[]
@@ -30,11 +31,12 @@ type Props = {
   error?: string
 }
 
+/** The message itself is drawn beside Next, where the operator is looking. */
 export const targetsErrorId = 'onboarding-targets-error'
 
 /**
- * Clusters in the chosen region, grouped by provider. "Show all clusters" is
- * how those elsewhere are reached — never by silently widening the default list.
+ * Clusters in the chosen region. "Show all clusters" is how those elsewhere
+ * are reached — never by silently widening the default list.
  */
 export function TargetPicker({
   clusters,
@@ -57,12 +59,6 @@ export function TargetPicker({
   )
   const scoped = showAll ? clusters : inRegion
   const visible = scoped.filter((cluster) => matchesSearch(cluster, search))
-  const groups = providers
-    .map((provider) => ({
-      provider,
-      clusters: visible.filter((cluster) => cluster.provider === provider),
-    }))
-    .filter((group) => group.clusters.length > 0)
   const visibleIds = new Set(visible.map((cluster) => cluster.id))
   const hiddenSelected = selectedIds.filter((id) => !visibleIds.has(id)).length
 
@@ -79,179 +75,199 @@ export function TargetPicker({
     ])
   }
 
-  let body
-  if (loading) {
-    body = <LoadingState label="Loading clusters…" rows={3} columns={5} />
-  } else if (loadError) {
-    body = (
+  if (loading) return <LoadingState label="Loading clusters…" rows={4} columns={5} />
+  if (loadError && clusters.length === 0) {
+    return (
       <ErrorState
-        compact
+        titleAs="h3"
         title="Clusters could not be loaded"
         message={loadError}
         onRetry={onRetry}
       />
     )
-  } else if (clusters.length === 0) {
-    body = (
+  }
+  if (clusters.length === 0) {
+    return (
       <EmptyState
-        compact
-        icon={<ClusterIcon />}
-        title="No active clusters are available"
+        titleAs="h3"
+        title="No active clusters"
         description="Clusters appear here once a cloud source has discovered them."
         action={
-          <Link className={buttonClass('secondary', 'sm')} to="/sources">
-            View sources
+          <Link className={buttonClass('secondary')} to="/sources">
+            View cloud sources
           </Link>
         }
       />
     )
-  } else if (scoped.length === 0) {
+  }
+
+  const checkbox = (cluster: Cluster) => (
+    <input
+      type="checkbox"
+      className="target-checkbox"
+      aria-label={`Select ${cluster.name}`}
+      aria-describedby={error ? targetsErrorId : undefined}
+      checked={selected.has(cluster.id)}
+      // The row takes clicks too; without this one press would toggle twice.
+      onClick={(event) => event.stopPropagation()}
+      onChange={() => toggle(cluster.id)}
+    />
+  )
+  const name = (cluster: Cluster) => (
+    <span className="target-name">
+      <ProviderLogo provider={cluster.provider} />
+      <span>{cluster.name}</span>
+    </span>
+  )
+
+  const columns: Column<Cluster>[] = [
+    {
+      id: 'select',
+      header: null,
+      headerLabel: 'Select',
+      className: 'col-select',
+      cell: checkbox,
+    },
+    { id: 'name', header: 'Cluster', cell: name },
+    {
+      id: 'status',
+      header: 'Status',
+      cell: (cluster) => <Status domain="cluster" status={clusterStatus(cluster)} />,
+    },
+    {
+      id: 'source',
+      header: 'Source',
+      cell: (cluster) => (
+        <span className="cell-muted">
+          {providerLabels[cluster.provider]}, {cluster.sourceName}
+        </span>
+      ),
+    },
+    // Only worth a column when it can differ.
+    ...(showAll
+      ? [
+          {
+            id: 'location',
+            header: 'Location',
+            cell: (cluster: Cluster) => cluster.location || 'Not reported',
+          },
+        ]
+      : []),
+    {
+      id: 'version',
+      header: 'Version',
+      cell: (cluster) => (
+        <span className="mono">{cluster.kubernetesVersion || 'Not reported'}</span>
+      ),
+    },
+    {
+      id: 'seen',
+      header: 'Last seen',
+      cell: (cluster) => <Timestamp className="cell-muted" value={cluster.lastSeenAt} />,
+    },
+  ]
+
+  let body
+  if (scoped.length === 0) {
     body = (
       <EmptyState
-        compact
-        icon={<ClusterIcon />}
+        titleAs="h3"
         title={`No clusters in ${region}`}
-        description="Clusters in other regions are hidden while the list follows the scope."
-        action={
-          <Button size="sm" onClick={() => onShowAllChange(true)}>
-            Include every region
-          </Button>
-        }
+        description="Clusters in other regions are hidden."
+        action={<Button onClick={() => onShowAllChange(true)}>Include every region</Button>}
       />
     )
   } else if (visible.length === 0) {
     body = (
       <EmptyState
-        compact
-        icon={<SearchIcon />}
+        titleAs="h3"
         title={`No clusters match “${search.trim()}”`}
-        description="Search matches cluster, source, location, and provider."
-        action={
-          <Button size="sm" onClick={() => setSearch('')}>
-            Clear search
-          </Button>
-        }
+        description="Search matches cluster, source, location and provider."
+        action={<Button onClick={() => setSearch('')}>Clear search</Button>}
       />
     )
   } else {
     body = (
-      <div className="table-scroll">
-        <table
-          className="data-table target-table"
-          aria-label="Target clusters"
-          aria-describedby={error ? targetsErrorId : undefined}
-        >
-          <thead>
-            <tr>
-              <th scope="col" className="col-select">
-                <span className="sr-only">Select</span>
-              </th>
-              <th scope="col">Cluster</th>
-              <th scope="col" className="col-optional">
-                Source
-              </th>
-              <th scope="col">Location</th>
-              <th scope="col" className="col-optional">
-                Kubernetes
-              </th>
-              <th scope="col">Status</th>
-            </tr>
-          </thead>
-          {groups.map((group) => (
-            <tbody key={group.provider}>
-              <tr className="target-group">
-                <th scope="colgroup" colSpan={6}>
-                  <span className="target-group-label">
-                    <ProviderLogo provider={group.provider} />
-                    {providerLabels[group.provider]}
-                    <span className="target-group-meta">
-                      {providerNames[group.provider]} · {plural(group.clusters.length, 'cluster')}
-                    </span>
-                  </span>
-                </th>
-              </tr>
-              {group.clusters.map((cluster) => (
-                <tr
-                  className={selected.has(cluster.id) ? 'is-selected' : undefined}
-                  key={cluster.id}
-                  onClick={() => toggle(cluster.id)}
-                >
-                  <td className="col-select">
-                    <input
-                      type="checkbox"
-                      className="checkbox"
-                      aria-label={`Select ${cluster.name}`}
-                      checked={selected.has(cluster.id)}
-                      onClick={(event) => event.stopPropagation()}
-                      onChange={() => toggle(cluster.id)}
-                    />
-                  </td>
-                  <td>
-                    <strong className="target-name">{cluster.name}</strong>
-                  </td>
-                  <td className="subtle col-optional">{cluster.sourceName}</td>
-                  <td className="mono">{cluster.location || 'Unknown'}</td>
-                  <td className="mono col-optional">{cluster.kubernetesVersion || 'Unknown'}</td>
-                  <td>
-                    <StatusBadge domain="cluster" status={clusterStatus(cluster)} />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          ))}
-        </table>
-      </div>
+      <DataTable
+        label="Target clusters"
+        className="target-table"
+        variant="flush"
+        columns={columns}
+        rows={visible}
+        rowKey={(cluster) => cluster.id}
+        onRowClick={(cluster) => toggle(cluster.id)}
+        focusableRows={false}
+        rowClassName={(cluster) => (selected.has(cluster.id) ? 'is-selected' : '')}
+        mobile={(cluster) => (
+          <div className="target-row">
+            {checkbox(cluster)}
+            <div className="target-row-copy">
+              <span className="target-row-line">
+                {name(cluster)}
+                <Status domain="cluster" status={clusterStatus(cluster)} />
+              </span>
+              <span className="target-row-line cell-muted">
+                <span>
+                  {cluster.location || 'Location not reported'}, {cluster.kubernetesVersion}
+                </span>
+                <Timestamp value={cluster.lastSeenAt} />
+              </span>
+            </div>
+          </div>
+        )}
+      />
     )
   }
 
+  const canSelectMore = visible.some((cluster) => !selected.has(cluster.id))
   return (
-    <div className="target-picker">
-      <div className="target-toolbar">
-        <SearchInput
-          label="Search clusters"
-          placeholder="Search clusters"
-          value={search}
-          onChange={setSearch}
-        />
-        <Switch
-          label="Show all clusters"
-          description={`Include regions other than ${region}.`}
-          checked={showAll}
-          onChange={(event) => onShowAllChange(event.target.checked)}
-        />
-      </div>
-
-      <div className="wizard-table" data-invalid={error ? true : undefined}>
-        <div className="wizard-table-caption">
-          <span>
-            {showAll
-              ? `${plural(clusters.length, 'cluster')} in every region`
-              : `${inRegion.length} of ${plural(clusters.length, 'cluster')} in ${region}`}
-          </span>
-          <span className="target-selection">
-            <strong className="tabular">{selectedIds.length} selected</strong>
-            {hiddenSelected > 0 && <span className="subtle">({hiddenSelected} not shown)</span>}
-            {visible.length > 0 && visible.some((cluster) => !selected.has(cluster.id)) && (
-              <button type="button" className="link-button" onClick={selectVisible}>
-                Select shown
-              </button>
-            )}
-            {selectedIds.length > 0 && (
-              <button type="button" className="link-button" onClick={() => onSelectionChange([])}>
-                Clear
-              </button>
-            )}
-          </span>
-        </div>
-        {body}
-      </div>
-
-      {error && (
-        <p className="field-error target-error" id={targetsErrorId} role="alert">
-          <ErrorIcon aria-hidden="true" />
-          {error}
-        </p>
-      )}
-    </div>
+    <>
+      <Toolbar
+        label="Filter target clusters"
+        summary={
+          showAll
+            ? `${plural(clusters.length, 'cluster')} in every region`
+            : `${inRegion.length} of ${plural(clusters.length, 'cluster')} in ${region}`
+        }
+        search={
+          <SearchInput
+            label="Search clusters"
+            placeholder="Search clusters"
+            value={search}
+            onChange={setSearch}
+          />
+        }
+        filters={
+          <Switch
+            label="Show all clusters"
+            checked={showAll}
+            onChange={(event) => onShowAllChange(event.target.checked)}
+          />
+        }
+        chips={
+          (canSelectMore || selectedIds.length > 0) && (
+            <div className="target-selection">
+              {canSelectMore && (
+                <button type="button" className="link-button" onClick={selectVisible}>
+                  Select shown
+                </button>
+              )}
+              {selectedIds.length > 0 && (
+                <button type="button" className="link-button" onClick={() => onSelectionChange([])}>
+                  Clear selection
+                </button>
+              )}
+              {hiddenSelected > 0 && (
+                <span className="muted">
+                  {hiddenSelected} selected {hiddenSelected === 1 ? 'cluster is' : 'clusters are'}{' '}
+                  not shown
+                </span>
+              )}
+            </div>
+          )
+        }
+      />
+      {body}
+    </>
   )
 }

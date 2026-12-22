@@ -38,8 +38,9 @@ type MenuItemProps = {
 }
 
 /**
- * `onSelect` fires after Radix has closed the menu and restored focus, so an
- * item that opens a dialog does not race the menu's own focus handling.
+ * `onSelect` fires while the menu is still open and the item still has focus.
+ * An item may open a `Dialog`, which knows to return focus to the menu's
+ * trigger rather than to an item that no longer exists.
  */
 export function MenuItem({ danger = false, disabled, onSelect, children }: MenuItemProps) {
   return (

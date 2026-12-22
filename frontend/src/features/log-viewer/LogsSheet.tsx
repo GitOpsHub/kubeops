@@ -1,8 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import type { LogResourceRef } from '../../api/argo'
-import { KubernetesResourceIcon } from '../../components/KubernetesResourceIcon'
-import { ExternalLinkIcon } from '../../components/icons'
 import { buttonClass } from '../../components/ui/button-class'
 import { Sheet } from '../../components/ui/Sheet'
 import { LogViewer } from './LogViewer'
@@ -29,16 +27,13 @@ export function LogsSheet({ onboardingId, targetId, clusterName, resource, onClo
       onOpenChange={(next) => !next && onClose()}
       size="xl"
       className="logs-sheet"
-      kicker={`${resource.kind} logs`}
-      title={<span className="mono">{resource.name}</span>}
-      icon={<KubernetesResourceIcon kind={resource.kind} />}
-      description={[resource.namespace || 'default', clusterName].filter(Boolean).join(' · ')}
+      kicker={`${resource.kind} logs, ${resource.namespace || 'default'}${clusterName ? ` on ${clusterName}` : ''}`}
+      title={resource.name}
       actions={
         <Link
           className={buttonClass('ghost', 'sm')}
           to={logsPageHref(onboardingId, targetId, resource, container || undefined)}
         >
-          <ExternalLinkIcon aria-hidden="true" />
           Open full screen
         </Link>
       }
@@ -48,7 +43,6 @@ export function LogsSheet({ onboardingId, targetId, clusterName, resource, onClo
         targetId={targetId}
         resource={resource}
         onContainerChange={setContainer}
-        className="logs-sheet-viewer"
       />
     </Sheet>
   )

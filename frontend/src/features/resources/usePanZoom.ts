@@ -7,20 +7,20 @@ import {
   type KeyboardEvent,
   type PointerEvent,
 } from 'react'
+import { cardHeight, cardWidth } from '../../lib/resource-graph'
 
 export const zoomStep = 0.1
 export const minZoom = 0.4
 export const maxZoom = 1.6
-/* Opening a graph stops shrinking where card text stops being readable and
-   scrolls instead. The Fit button still goes all the way to `minZoom`. */
-const minAutoZoom = 0.7
+/* Fitting stops shrinking while card text is still comfortable to read, and the
+   canvas scrolls instead. Only the zoom buttons go further out. */
+const minFitZoom = 0.85
 /* The canvas's height cap. Fitting measures against this constant, never the
    rendered height: that height follows the zoom, so each resize would fit the
    graph to an already shrunken box until it hit the minimum. */
 export const canvasMaxHeight = 720
 /** Matches the `.graph-scroll` padding, so "fit" leaves the same gutter. */
 const canvasPadding = 24
-const canvasBottomPadding = 56
 /* Trackpad pinches arrive as ctrl+wheel with small deltas; this keeps a
    pinch and a mouse-wheel notch feeling similar. */
 const wheelSensitivity = 0.0025
@@ -36,6 +36,8 @@ type Options = {
   contentHeight: number
   /** Changing this re-fits the canvas, e.g. when a filter changes what is shown. */
   fitKey: string
+  /** The card to have in view when the canvas opens, e.g. the first failure. */
+  start?: { x: number; y: number }
 }
 
 /**
@@ -43,7 +45,7 @@ type Options = {
  * the scroll position, so the scrollbars, arrow keys, and trackpad scrolling
  * all keep working alongside the drag.
  */
-export function usePanZoom({ contentWidth, contentHeight, fitKey }: Options) {
+export function usePanZoom({ contentWidth, contentHeight, fitKey, start }: Options) {
   const [zoom, setZoom] = useState(1)
   // Once the operator picks a zoom, the canvas stops re-fitting itself on every
   // resize — otherwise their choice would be undone by a sidebar opening.
@@ -57,23 +59,20 @@ export function usePanZoom({ contentWidth, contentHeight, fitKey }: Options) {
     null,
   )
 
-  const fit = useCallback(
-    (floor: number) => {
-      const viewport = scrollRef.current
-      if (!viewport || contentWidth === 0 || contentHeight === 0) return
-      const availableWidth = viewport.clientWidth - canvasPadding * 2
-      const availableHeight = canvasMaxHeight - canvasPadding - canvasBottomPadding
-      anchorRef.current = null
-      // Never magnifies: a two-node graph blown up to fill the panel looks broken.
-      setZoom(
-        Math.max(
-          floor,
-          Math.min(1, availableWidth / contentWidth, availableHeight / contentHeight),
-        ),
-      )
-    },
-    [contentHeight, contentWidth],
-  )
+  const fit = useCallback(() => {
+    const viewport = scrollRef.current
+    if (!viewport || contentWidth === 0 || contentHeight === 0) return null
+    const availableWidth = viewport.clientWidth - canvasPadding * 2
+    const availableHeight = canvasMaxHeight - canvasPadding * 2
+    anchorRef.current = null
+    // Never magnifies: a two-node graph blown up to fill the panel looks broken.
+    const next = Math.max(
+      minFitZoom,
+      Math.min(1, availableWidth / contentWidth, availableHeight / contentHeight),
+    )
+    setZoom(next)
+    return next
+  }, [contentHeight, contentWidth])
 
   // Opens fitted rather than clipped, re-fits whenever the filter changes what
   // is drawn, and follows the panel as it resizes until the operator zooms.
@@ -82,16 +81,35 @@ export function usePanZoom({ contentWidth, contentHeight, fitKey }: Options) {
     setFittedKey(fitKey)
     setPinned(false)
   }
+  // The start is applied once per opening, at the zoom the fit settled on.
+  // Later polls, resizes, and selections leave the view where it is.
+  const openedKey = useRef<string | null>(null)
+  const opening = useRef<{ zoom: number; start: Anchor } | null>(null)
   useLayoutEffect(() => {
-    if (!pinned) fit(minAutoZoom)
-  }, [fit, pinned, fitKey])
+    if (pinned) return
+    const next = fit()
+    if (next === null || openedKey.current === fitKey) return
+    openedKey.current = fitKey
+    opening.current = start ? { zoom: next, start } : null
+  }, [fit, pinned, fitKey, start])
+  useLayoutEffect(() => {
+    const viewport = scrollRef.current
+    const place = opening.current
+    if (!viewport || !place || place.zoom !== zoom) return
+    opening.current = null
+    // Only as far as it takes: a card already in view stays put.
+    const reveal = (from: number, size: number, room: number) =>
+      from + size + canvasPadding * 2 > room ? from + size / 2 + canvasPadding - room / 2 : 0
+    viewport.scrollLeft = reveal(place.start.x * zoom, cardWidth * zoom, viewport.clientWidth)
+    viewport.scrollTop = reveal(place.start.y * zoom, cardHeight * zoom, viewport.clientHeight)
+  }, [zoom, fitKey])
 
   useEffect(() => {
     const viewport = scrollRef.current
     // Re-fitting on resize is an enhancement on top of the fit that already
     // ran on mount, so an environment without the observer simply keeps it.
     if (!viewport || pinned || typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(() => fit(minAutoZoom))
+    const observer = new ResizeObserver(() => void fit())
     observer.observe(viewport)
     return () => observer.disconnect()
   }, [fit, pinned])
@@ -133,9 +151,8 @@ export function usePanZoom({ contentWidth, contentHeight, fitKey }: Options) {
   )
 
   const resetFit = useCallback(() => {
-    // Pinned, or the resize observer would restore the opening zoom.
-    setPinned(true)
-    fit(minZoom)
+    setPinned(false)
+    fit()
   }, [fit])
 
   // React registers wheel listeners as passive, and a passive listener cannot

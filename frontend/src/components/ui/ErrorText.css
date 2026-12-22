@@ -1,0 +1,28 @@
+.error-text {
+  min-width: 0;
+  max-width: var(--measure);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+}
+
+.error-text-message {
+  overflow-wrap: anywhere;
+}
+
+.error-text-message.is-clamped {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--lines);
+  line-clamp: var(--lines);
+}
+
+.error-text-actions {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  min-height: 24px;
+}

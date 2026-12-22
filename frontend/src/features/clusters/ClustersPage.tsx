@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { getClusters, getSources, type Cluster, type ClusterSort } from '../../api/inventory'
-import { KubernetesLogo, ProviderLogo } from '../../components/BrandIcons'
-import { CloudIcon, ClusterIcon, WarningIcon } from '../../components/icons'
+import type { ReactNode } from 'react'
+import { Link } from 'react-router-dom'
+import type { Cluster } from '../../api/inventory'
+import { ProviderLogo } from '../../components/BrandIcons'
 import { Banner } from '../../components/ui/Banner'
-import { StatusBadge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { DataTable, type Column } from '../../components/ui/DataTable'
 import { EmptyState } from '../../components/ui/EmptyState'
+import { ErrorState } from '../../components/ui/ErrorState'
 import { Switch } from '../../components/ui/Field'
 import { FilterMenu, type FilterMenuOption } from '../../components/ui/FilterMenu'
 import { LoadingState } from '../../components/ui/LoadingState'
@@ -14,290 +14,167 @@ import { PageHeader } from '../../components/ui/PageHeader'
 import { Pagination } from '../../components/ui/Pagination'
 import { RefreshIndicator } from '../../components/ui/RefreshIndicator'
 import { SearchInput } from '../../components/ui/SearchInput'
-import { SegmentedControl } from '../../components/ui/SegmentedControl'
-import { StatCard } from '../../components/ui/StatCard'
-import { Timestamp } from '../../components/ui/Timestamp'
-import { useReloadAfterAutoSync, useSyncInterval } from '../../hooks/useAutoSync'
-import { usePolledResource } from '../../hooks/usePolledResource'
-import { useUrlState } from '../../hooks/useUrlState'
-import { isOlderThan, plural } from '../../lib/format'
-import { emptyProviderCounts, providerLabels, providers, staleAfterMs } from '../../lib/providers'
-import { clusterStatus, statusMeta } from '../../lib/status'
+import { Segments } from '../../components/ui/Segments'
+import { StatusMark } from '../../components/ui/StatusMark'
+import { Toolbar } from '../../components/ui/Toolbar'
+import { useSyncInterval } from '../../hooks/useAutoSync'
+import { useMediaQuery } from '../../hooks/useMediaQuery'
+import { useNow } from '../../hooks/useNow'
+import { maxWidth } from '../../lib/breakpoints'
+import { plural, versionParts } from '../../lib/format'
+import { providerLabels, providers } from '../../lib/providers'
+import { countBehind } from '../sources/source-standing'
 import { ClusterDetailDrawer } from './ClusterDetailDrawer'
+import { ClusterStatus, ClusterTrouble, LastSeen } from './ClusterStatus'
+import { accessLabels } from './cluster-facts'
 import {
   clusterPageSizes,
+  clusterSortChoices,
   clusterStatusGroups,
-  clusterUrlDefaults,
-  nextSort,
-  parsePage,
-  parsePageSize,
-  parseProvider,
-  parseSort,
+  sortChoice,
+  statusFilterLabel,
   type ProviderFilter,
 } from './cluster-filters'
+import { useClusterDrawer } from './useClusterDrawer'
+import { useClusterInventory } from './useClusterInventory'
 import './clusters.css'
 
-const pollIntervalMs = 30_000
-const searchDebounceMs = 250
-
-const endpointLabels: Record<Cluster['endpointAccess'], string> = {
-  public: 'public',
-  private: 'private',
-  both: 'public + private',
-  unknown: 'endpoint unknown',
-}
-
 const statusOptions: FilterMenuOption[] = clusterStatusGroups.flatMap(({ group, values }) =>
-  values.map((value) => ({ value, group, label: statusMeta('cluster', value).label })),
+  values.map((value) => ({ value, group, label: statusFilterLabel(value) })),
 )
 
-export function ClustersPage() {
-  const [url, setUrl] = useUrlState(clusterUrlDefaults)
-  const provider = parseProvider(url.provider)
-  const providerParam = provider === 'all' ? '' : provider
-  const search = url.search
-  const sort = parseSort(url.sort)
-  const order = url.order === 'desc' ? 'desc' : 'asc'
-  const page = parsePage(url.page)
-  const pageSize = parsePageSize(url.pageSize)
-  const includeRemoved = url.removed === 'true'
-  const [selectedCluster, setSelectedCluster] = useState<Cluster | null>(null)
-
-  // What the search box shows runs ahead of the URL by the debounce. When the
-  // URL moves on its own (a cleared filter, a new provider, back/forward), the
-  // box follows it.
-  const [draft, setDraft] = useState(search)
-  const [syncedSearch, setSyncedSearch] = useState(search)
-  if (syncedSearch !== search) {
-    setSyncedSearch(search)
-    setDraft(search)
-  }
-
-  useEffect(() => {
-    if (draft === search) return
-    const timer = window.setTimeout(() => setUrl({ search: draft, page: 1 }), searchDebounceMs)
-    return () => window.clearTimeout(timer)
-  }, [draft, search, setUrl])
-
-  const load = useCallback(
-    async (signal: AbortSignal) => {
-      const [clusterPage, sources] = await Promise.all([
-        getClusters(
-          {
-            provider: providerParam,
-            search,
-            source: url.source,
-            status: url.status,
-            includeRemoved,
-            sort,
-            order,
-            page,
-            pageSize,
-          },
-          signal,
-        ),
-        getSources(signal),
-      ])
-      return { clusterPage, sources }
-    },
-    [providerParam, search, url.source, url.status, includeRemoved, sort, order, page, pageSize],
+function Missing() {
+  return (
+    <span className="cell-muted">
+      <span aria-hidden="true">–</span>
+      <span className="sr-only">Not reported</span>
+    </span>
   )
-  const inventory = usePolledResource(load, { intervalMs: pollIntervalMs })
-  useReloadAfterAutoSync(inventory.reload)
-  const staleMs = staleAfterMs(useSyncInterval())
-  const sources = useMemo(() => inventory.data?.sources ?? [], [inventory.data])
-  const clusters = inventory.data?.clusterPage.items ?? []
-  const total = inventory.data?.clusterPage.total ?? 0
+}
 
-  const counts = useMemo(() => {
-    const result = emptyProviderCounts()
-    for (const source of sources) result[source.provider] += source.clusterCount
-    return result
-  }, [sources])
+function Version({ version }: { version: string }) {
+  if (!version) return <Missing />
+  const { short, rest } = versionParts(version)
+  return (
+    <span className="mono cluster-version" title={version}>
+      {short}
+      <span className="cell-muted cluster-version-build">{rest}</span>
+    </span>
+  )
+}
 
-  const fleetTotal = providers.reduce((sum, item) => sum + counts[item], 0)
-  const activeSources = sources.filter((item) => item.enabled).length
-  // Sources that failed outright, or whose last success is old enough that the
-  // inventory can no longer be trusted.
-  const staleSources = sources.filter(
-    (item) =>
-      item.enabled && (item.lastSyncStatus === 'failed' || isOlderThan(item.lastSyncAt, staleMs)),
-  ).length
+export function ClustersPage() {
+  const view = useClusterInventory()
+  const { inventory, clusters, sources, filters, counts, fleetTotal } = view
+  const drawer = useClusterDrawer()
+  const behind = countBehind(sources, useSyncInterval(), useNow())
+  const loaded = inventory.data !== undefined
+  const isPhone = useMediaQuery(maxWidth('sm'))
 
-  const refinements = Boolean(draft || url.source || url.status || includeRemoved)
-  const hasFilters = refinements || provider !== 'all'
-
-  function selectProvider(next: ProviderFilter) {
-    // A source belongs to one provider, so a source filter does not survive
-    // the switch to another.
-    const keepSource = sources.find((item) => item.id === url.source)?.provider === next
-    setDraft('')
-    setUrl({ provider: next, search: '', source: keepSource ? url.source : '', page: 1 })
-  }
-
-  function searchEverywhere(value: string) {
-    setDraft(value)
-    // The global box always spans every provider, so typing into it while a
-    // provider is picked drops that provider at once rather than after the
-    // debounce.
-    if (provider !== 'all') setUrl({ provider: 'all', search: value, source: '', page: 1 })
-  }
-
-  function clearSearch() {
-    setDraft('')
-    setUrl({ search: '', page: 1 })
-  }
-
-  function clearFilters() {
-    setDraft('')
-    setUrl({ provider: 'all', search: '', source: '', status: '', removed: false, page: 1 })
-  }
-
-  function toggleSort(column: string) {
-    setUrl({ ...nextSort(sort, order, column as ClusterSort), page: 1 })
-  }
-
-  const sourceOptions: FilterMenuOption[] = sources
-    .filter((item) => provider === 'all' || item.provider === provider)
-    .map((item) => ({
-      value: item.id,
-      label: item.name,
-      icon: <ProviderLogo provider={item.provider} />,
-    }))
+  const name = (cluster: Cluster) => (
+    <Link
+      className="name-link cluster-name"
+      to={drawer.linkTo(cluster.id)}
+      state={drawer.linkState}
+      // The row opens the drawer too, and one click must not open it twice.
+      onClick={(event) => event.stopPropagation()}
+    >
+      {cluster.name}
+    </Link>
+  )
 
   const columns: Column<Cluster>[] = [
+    { id: 'name', header: 'Name', sortable: true, minWidth: 180, cell: name },
     {
-      id: 'name',
-      header: 'Cluster',
+      id: 'status',
+      header: 'Status',
       sortable: true,
-      className: 'col-cluster',
-      cell: (cluster) => (
-        // Endpoint access rides with the source name: it qualifies how you
-        // reach this cluster and never earned a column for a one-word value.
-        <button
-          type="button"
-          className="cluster-name"
-          onClick={(event) => {
-            event.stopPropagation()
-            setSelectedCluster(cluster)
-          }}
-        >
-          <span className="cluster-logo-stack" aria-hidden="true">
-            <KubernetesLogo className="cluster-logo" />
-            <ProviderLogo provider={cluster.provider} className="cluster-logo-badge" />
-          </span>
-          <span className="cell-stack">
-            <strong className="truncate" title={cluster.name}>
-              {cluster.name}
-            </strong>
-            <small className="truncate" title={cluster.sourceName}>
-              {cluster.sourceName}{' '}
-              <span className="endpoint-tag" title="Kubernetes API endpoint access">
-                {endpointLabels[cluster.endpointAccess]}
-              </span>
-            </small>
-          </span>
-        </button>
-      ),
+      cell: (cluster) => <ClusterStatus cluster={cluster} />,
     },
     {
       id: 'provider',
       header: 'Provider',
       sortable: true,
       cell: (cluster) => (
-        <span className="provider-cell">
-          <ProviderLogo provider={cluster.provider} className="provider-cell-logo" />
+        <span className="cluster-provider">
+          <ProviderLogo provider={cluster.provider} />
           {providerLabels[cluster.provider]}
+          <span className="cell-muted cluster-source-name">{cluster.sourceName}</span>
         </span>
       ),
     },
     {
       id: 'location',
       header: 'Location',
-      cell: (cluster) => <span className="mono cell-muted nowrap">{cluster.location || '—'}</span>,
+      className: 'cluster-location-column',
+      cell: (cluster) =>
+        cluster.location ? <span className="cell-muted">{cluster.location}</span> : <Missing />,
     },
     {
       id: 'version',
       header: 'Version',
       sortable: true,
-      cell: (cluster) => (
-        <span className="mono" title={cluster.kubernetesVersion || undefined}>
-          {cluster.kubernetesVersion || '—'}
-        </span>
-      ),
+      cell: (cluster) => <Version version={cluster.kubernetesVersion} />,
     },
     {
       id: 'nodes',
       header: 'Nodes',
       sortable: true,
       align: 'end',
-      className: 'cell-numeric',
-      cell: (cluster) => cluster.nodeCount ?? '—',
+      cell: (cluster) => cluster.nodeCount ?? <Missing />,
     },
     {
-      id: 'status',
-      header: 'Health',
-      sortable: true,
-      cell: (cluster) => <StatusBadge domain="cluster" status={clusterStatus(cluster)} />,
+      id: 'access',
+      header: 'Access',
+      className: 'cluster-access-column',
+      cell: ({ endpointAccess }) => {
+        const label = accessLabels[endpointAccess]
+        if (!label) return <Missing />
+        // Reachable from the internet is worth noticing, but is not a fault.
+        return endpointAccess === 'private' ? (
+          <span className="cell-muted">{label}</span>
+        ) : (
+          <strong>{label}</strong>
+        )
+      },
     },
     {
       id: 'lastSeen',
       header: 'Last seen',
       sortable: true,
-      cell: (cluster) => (
-        <Timestamp
-          value={cluster.lastSeenAt}
-          className={isOlderThan(cluster.lastSeenAt, staleMs) ? 'seen-stale' : 'cell-muted'}
-        />
-      ),
+      align: 'end',
+      cell: (cluster) => <LastSeen cluster={cluster} />,
     },
   ]
 
   const providerOptions = [
-    {
-      value: 'all' as const,
-      label: (
-        <>
-          All <span className="segment-count">{fleetTotal}</span>
-        </>
-      ),
-      icon: <KubernetesLogo />,
-      ariaLabel: `All, ${plural(fleetTotal, 'cluster')}`,
-    },
+    { value: 'all' as ProviderFilter, label: 'All', count: fleetTotal },
     ...providers.map((item) => ({
-      value: item,
-      label: (
-        <>
-          {providerLabels[item]} <span className="segment-count">{counts[item]}</span>
-        </>
-      ),
+      value: item as ProviderFilter,
+      label: providerLabels[item],
+      count: counts[item],
       icon: <ProviderLogo provider={item} />,
-      ariaLabel: `${providerLabels[item]}, ${plural(counts[item], 'cluster')}`,
     })),
-  ]
+  ].map((option) => ({
+    ...option,
+    // Not known until the sources have loaded, and unknown is not 0.
+    count: loaded ? option.count : undefined,
+    ariaLabel: loaded ? `${option.label}, ${plural(option.count, 'cluster')}` : option.label,
+  }))
 
-  const viewHint = [
-    provider === 'all' ? 'all providers' : providerLabels[provider],
-    refinements && 'filtered',
-  ]
-    .filter(Boolean)
-    .join(', ')
+  const sourceOptions: FilterMenuOption[] = sources
+    .filter((item) => filters.provider === 'all' || item.provider === filters.provider)
+    .map((item) => ({
+      value: item.id,
+      label: item.name,
+      icon: <ProviderLogo provider={item.provider} />,
+    }))
 
   return (
-    <section className="page" aria-labelledby="clusters-heading">
+    <section className="page page--sheet clusters-page" aria-labelledby="clusters-heading">
       <PageHeader
         id="clusters-heading"
         title="Clusters"
-        description="Every cluster your connected cloud sources have discovered."
-        actions={
-          <SearchInput
-            label="Search all clusters across providers"
-            placeholder="Search all clusters"
-            value={provider === 'all' ? draft : ''}
-            onChange={searchEverywhere}
-            className="cluster-global-search"
-          />
-        }
         meta={
           <RefreshIndicator
             lastUpdated={inventory.lastUpdated}
@@ -307,164 +184,182 @@ export function ClustersPage() {
         }
       />
 
-      <div className="cluster-stats">
-        <StatCard
-          label="Fleet size"
-          icon={<ClusterIcon />}
-          value={fleetTotal}
-          hint={plural(activeSources, 'active source')}
-          aria-label={`${fleetTotal} clusters across ${activeSources} sources`}
-        />
-        <StatCard label="In this view" icon={<CloudIcon />} value={total} hint={viewHint} />
-        <StatCard
-          label="Sources behind"
-          icon={<WarningIcon />}
-          value={staleSources}
-          tone={staleSources > 0 ? 'warn' : undefined}
-          hint={staleSources > 0 ? 'failed or not synced recently' : 'all sources current'}
-          to="/sources"
-        />
-      </div>
-
-      {inventory.error && (
-        <Banner
-          tone="error"
-          title="Inventory update failed"
+      {!loaded && inventory.error ? (
+        <ErrorState
+          title="Clusters could not be loaded"
+          message={inventory.error.message}
           onRetry={() => void inventory.reload()}
-        >
-          {inventory.error.message}
-        </Banner>
+        />
+      ) : (
+        <>
+          {inventory.error && (
+            <Banner
+              tone="error"
+              title="Clusters could not be refreshed"
+              onRetry={() => void inventory.reload()}
+            >
+              {inventory.error.message}
+            </Banner>
+          )}
+
+          <Toolbar
+            label="Filter clusters"
+            search={
+              <SearchInput
+                label="Search clusters"
+                placeholder="Search by name"
+                value={view.draft}
+                onChange={view.setSearch}
+              />
+            }
+            filters={
+              <>
+                <Segments
+                  label="Filter by cloud provider"
+                  options={providerOptions}
+                  value={filters.provider}
+                  onChange={view.selectProvider}
+                />
+                <FilterMenu
+                  label="Source"
+                  allLabel="All sources"
+                  value={filters.source}
+                  options={sourceOptions}
+                  fallbackLabel={(id) => sources.find((item) => item.id === id)?.name ?? id}
+                  onChange={(source) => view.setFilters({ source })}
+                />
+                <FilterMenu
+                  label="Status"
+                  allLabel="Any status"
+                  value={filters.status}
+                  options={statusOptions}
+                  fallbackLabel={statusFilterLabel}
+                  onChange={(status) => view.setFilters({ status })}
+                />
+                <Switch
+                  label="Show removed"
+                  checked={filters.includeRemoved}
+                  onChange={(event) => view.setFilters({ removed: event.target.checked })}
+                  className="cluster-removed-switch"
+                />
+                {view.hasFilters && (
+                  <button type="button" className="link-button cluster-reset" onClick={view.clear}>
+                    Reset filters
+                  </button>
+                )}
+              </>
+            }
+            summary={view.summary}
+            end={
+              // The phone list has no column headers to sort by.
+              isPhone && (
+                <FilterMenu
+                  label="Sort"
+                  align="end"
+                  allLabel="Name, A to Z"
+                  value={sortChoice(filters.sort, filters.order)}
+                  options={clusterSortChoices}
+                  fallbackLabel={() => 'Custom'}
+                  onChange={view.setSort}
+                />
+              )
+            }
+          />
+
+          {behind > 0 && (
+            <p className="clusters-behind">
+              <StatusMark tone="warn" />
+              <span>
+                <Link to="/sources">{plural(behind, 'source')}</Link>{' '}
+                {behind === 1 ? 'is behind, so its' : 'are behind, so their'} clusters may be out of
+                date
+              </span>
+            </p>
+          )}
+
+          <div className="clusters-list" aria-busy={inventory.loading || inventory.refreshing}>
+            {inventory.loading || view.pastEnd ? (
+              <LoadingState label="Loading cluster inventory…" rows={8} columns={8} />
+            ) : clusters.length === 0 ? (
+              <EmptyState
+                title={
+                  view.hasFilters ? 'Nothing matches those filters' : 'No clusters discovered yet'
+                }
+                description={
+                  view.hasFilters
+                    ? 'Try a different search, or clear the filters to see every cluster.'
+                    : 'Sync an enabled cloud source to pull your clusters in.'
+                }
+                action={
+                  view.hasFilters ? (
+                    <Button onClick={view.clear}>Clear filters</Button>
+                  ) : (
+                    <Link to="/sources">Open cloud sources</Link>
+                  )
+                }
+              />
+            ) : (
+              <DataTable
+                variant="flush"
+                label="Clusters"
+                columns={columns}
+                rows={clusters}
+                rowKey={(cluster) => cluster.id}
+                sort={filters.sort ? { column: filters.sort, direction: filters.order } : undefined}
+                onSort={view.toggleSort}
+                onRowClick={(cluster) => drawer.open(cluster.id)}
+                // The name is each row's keyboard way in; a focusable row as
+                // well would make every row two tab stops.
+                focusableRows={false}
+                rowClassName={(cluster) => (cluster.removedAt ? 'is-removed' : '')}
+                mobile={(cluster) => <ClusterListRow cluster={cluster} name={name(cluster)} />}
+              />
+            )}
+          </div>
+
+          <Pagination
+            page={filters.page}
+            pageSize={filters.pageSize}
+            total={view.total}
+            pageSizeOptions={clusterPageSizes}
+            onPageChange={view.setPage}
+            onPageSizeChange={view.setPageSize}
+            noun={['cluster', 'clusters']}
+            pageSizeLabel="Clusters per page"
+            label="Clusters pagination"
+          />
+        </>
       )}
 
-      <div className="panel">
-        <div className="panel-toolbar cluster-toolbar">
-          <SegmentedControl
-            label="Filter by cloud provider"
-            options={providerOptions}
-            value={provider}
-            onChange={selectProvider}
-            className="provider-filter"
-          />
-          {provider !== 'all' && (
-            <SearchInput
-              label={`Search within ${providerLabels[provider]}`}
-              placeholder={`Search ${providerLabels[provider]} clusters`}
-              value={draft}
-              onChange={setDraft}
-              className="cluster-scoped-search"
-            />
-          )}
-        </div>
-
-        <div className="cluster-filter-bar" role="group" aria-label="Cluster filters">
-          <FilterMenu
-            label="Source"
-            allLabel="All sources"
-            value={url.source}
-            options={sourceOptions}
-            fallbackLabel={(id) => sources.find((item) => item.id === id)?.name ?? id}
-            onChange={(value) => setUrl({ source: value, page: 1 })}
-          />
-          <FilterMenu
-            label="Status"
-            allLabel="Any status"
-            value={url.status}
-            options={statusOptions}
-            fallbackLabel={(value) => statusMeta('cluster', value).label}
-            onChange={(value) => setUrl({ status: value, page: 1 })}
-          />
-          <Switch
-            label="Show removed"
-            checked={includeRemoved}
-            onChange={(event) => setUrl({ removed: event.target.checked, page: 1 })}
-            className="cluster-removed-switch"
-          />
-          {hasFilters && (
-            <button type="button" className="link-button cluster-reset" onClick={clearFilters}>
-              Reset filters
-            </button>
-          )}
-        </div>
-
-        <div className="panel-subheader">
-          <h2>
-            {provider === 'all' ? 'All providers' : providerLabels[provider]}
-            <span>{plural(total, 'result')}</span>
-          </h2>
-          {draft && (
-            <span className="chip">
-              Name <strong>{draft}</strong>
-              <button
-                type="button"
-                className="chip-remove"
-                aria-label={`Remove name filter ${draft}`}
-                onClick={clearSearch}
-              >
-                ×
-              </button>
-            </span>
-          )}
-        </div>
-
-        <div aria-busy={inventory.loading || inventory.refreshing}>
-          {inventory.loading ? (
-            <LoadingState label="Loading cluster inventory…" rows={6} columns={7} />
-          ) : clusters.length === 0 ? (
-            <EmptyState
-              icon={<KubernetesLogo />}
-              title={
-                hasFilters
-                  ? 'Nothing matches those filters'
-                  : inventory.error
-                    ? 'Cluster inventory is unavailable'
-                    : 'No clusters discovered yet'
-              }
-              description={
-                hasFilters
-                  ? 'Try a different search, or clear the filters to see every cluster.'
-                  : 'Sync an enabled cloud source to pull your clusters in.'
-              }
-              action={
-                hasFilters ? (
-                  <Button size="sm" onClick={clearFilters}>
-                    Clear filters
-                  </Button>
-                ) : undefined
-              }
-            />
-          ) : (
-            <DataTable
-              label="Clusters"
-              columns={columns}
-              rows={clusters}
-              rowKey={(cluster) => cluster.id}
-              sort={sort ? { column: sort, direction: order } : undefined}
-              onSort={toggleSort}
-              onRowClick={setSelectedCluster}
-              // The name button is each row's keyboard way in; a focusable row
-              // as well would make every row two tab stops.
-              focusableRows={false}
-              rowClassName={(cluster) => (cluster.removedAt ? 'is-removed' : '')}
-            />
-          )}
-        </div>
-
-        <Pagination
-          page={page}
-          pageSize={pageSize}
-          total={total}
-          pageSizeOptions={clusterPageSizes}
-          onPageChange={(next) => setUrl({ page: next })}
-          onPageSizeChange={(size) => setUrl({ pageSize: size, page: 1 })}
-          noun={['cluster', 'clusters']}
-          pageSizeLabel="Clusters per page"
-          label="Clusters pagination"
+      {drawer.openId && (
+        <ClusterDetailDrawer
+          key={drawer.openId}
+          clusterId={drawer.openId}
+          row={clusters.find((cluster) => cluster.id === drawer.openId)}
+          onClose={drawer.close}
         />
-      </div>
-
-      {selectedCluster && (
-        <ClusterDetailDrawer cluster={selectedCluster} onClose={() => setSelectedCluster(null)} />
       )}
     </section>
+  )
+}
+
+function ClusterListRow({ cluster, name }: { cluster: Cluster; name: ReactNode }) {
+  const facts = [
+    providerLabels[cluster.provider],
+    cluster.location,
+    versionParts(cluster.kubernetesVersion).short,
+    // Go sends null for a count it does not have.
+    cluster.nodeCount === null ? '' : plural(cluster.nodeCount, 'node'),
+  ]
+  return (
+    <div className="cluster-list-row">
+      <span className="cluster-list-name">
+        <ClusterStatus cluster={cluster} quiet />
+        {name}
+      </span>
+      <LastSeen cluster={cluster} />
+      <span className="cell-muted">{facts.filter(Boolean).join(', ')}</span>
+      <ClusterTrouble cluster={cluster} />
+    </div>
   )
 }

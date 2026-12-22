@@ -1,13 +1,12 @@
-import type { SyncRun } from '../../api/inventory'
-import type { Overview, SyncRunDay } from '../../api/overview'
-import { chartSlot, type ChartColor } from '../../components/charts/chart-utils'
-import { providers } from '../../lib/providers'
-import { normalise, statusMeta, type StatusDomain, type Tone } from '../../lib/status'
+import type { Provider } from '../../api/inventory'
+import type { AttentionItem, Overview } from '../../api/overview'
+import type { ChartColor } from '../../components/charts/chart-utils'
+import { providerLabels, providers } from '../../lib/providers'
+import { normalise, statusMeta, statusWord, type StatusDomain, type Tone } from '../../lib/status'
 
 /**
- * The arithmetic behind the Overview tiles and charts, kept out of the page so
- * it can be tested without rendering and so a missing count never turns into
- * NaN on screen.
+ * The arithmetic behind the Overview, kept out of the page so it can be tested
+ * without rendering and so a missing count never turns into NaN on screen.
  */
 
 export type CountSegment = {
@@ -18,15 +17,14 @@ export type CountSegment = {
 }
 
 /**
- * Status counts as chart segments in a fixed order, so a state keeps its
- * place (and colour) as the counts move. Values the order does not know are
- * appended rather than dropped.
+ * Status counts in a fixed order, so a state keeps its place as the counts
+ * move. Values the order does not know are appended rather than dropped, and
+ * states nothing is in are left out.
  */
 export function statusSegments(
   domain: StatusDomain,
   counts: Record<string, number> | undefined,
   order: string[],
-  { includeEmpty = true } = {},
 ): CountSegment[] {
   const entries = Object.entries(counts ?? {})
   const known = new Set(order.map(normalise))
@@ -35,11 +33,13 @@ export function statusSegments(
     ...entries.map(([name]) => name).filter((name) => !known.has(normalise(name))),
   ]
   return keys
-    .map((key) => {
-      const meta = statusMeta(domain, key)
-      return { id: key, label: meta.label, value: count(counts?.[key]), tone: meta.tone }
-    })
-    .filter((segment) => includeEmpty || segment.value > 0)
+    .map((key) => ({
+      id: key,
+      label: statusWord(domain, key),
+      value: count(counts?.[key]),
+      tone: statusMeta(domain, key).tone,
+    }))
+    .filter((segment) => segment.value > 0)
 }
 
 export const applicationStatusOrder = ['failed', 'partial', 'progressing', 'healthy']
@@ -53,119 +53,70 @@ export const targetHealthOrder = [
 ]
 export const targetSyncOrder = ['Synced', 'OutOfSync', 'Unknown']
 
-/**
- * Providers in their display order, each on its own categorical slot. The slot
- * follows the provider, not its rank, so a provider keeps its colour whichever
- * others are present.
- */
+/** Providers in their display order; any this UI does not know add up to Other. */
 export function providerCounts(byProvider: Record<string, number> | undefined) {
-  const known = providers
-    .map((provider, index) => ({
+  const known: { id: string; provider: Provider | null; label: string; value: number }[] = providers
+    .map((provider) => ({
+      id: provider,
       provider,
+      label: providerLabels[provider],
       value: count(byProvider?.[provider]),
-      color: chartSlot(index),
     }))
     .filter((entry) => entry.value > 0)
   const other = Object.entries(byProvider ?? {})
     .filter(([provider]) => !(providers as string[]).includes(provider))
     .reduce((sum, [, value]) => sum + count(value), 0)
-  return { known, other, otherColor: chartSlot(providers.length) }
+  if (other > 0) known.push({ id: 'other', provider: null, label: 'Other', value: other })
+  return known
 }
 
-/** "83%" of targets healthy, or null when there are no targets to judge. */
-export function healthyTargetShare(targets: Overview['applications']['targets'] | undefined) {
-  const total = count(targets?.total)
-  const healthy = Object.entries(targets?.byHealth ?? {})
-    .filter(([status]) => normalise(status) === 'healthy')
-    .reduce((sum, [, value]) => sum + count(value), 0)
-  return { healthy, total, percent: total > 0 ? (healthy / total) * 100 : null }
+/** "10 of 14 runs succeeded in the last 24 h, 1 running". */
+export function runsSummary(last24h: Overview['syncRuns']['last24h']) {
+  const succeeded = count(last24h.succeeded)
+  const completed = succeeded + count(last24h.failed)
+  const running = count(last24h.running)
+  const outcome =
+    completed === 0
+      ? 'No runs finished in the last 24 h'
+      : `${succeeded} of ${completed} ${completed === 1 ? 'run' : 'runs'} succeeded in the last 24 h`
+  return running > 0 ? `${outcome}, ${running} running` : outcome
 }
 
-export function syncSuccessRate(last24h: Overview['syncRuns']['last24h'] | undefined) {
-  const succeeded = count(last24h?.succeeded)
-  const failed = count(last24h?.failed)
-  const completed = succeeded + failed
-  return {
-    succeeded,
-    failed,
-    completed,
-    running: count(last24h?.running),
-    percent: completed > 0 ? (succeeded / completed) * 100 : null,
-  }
+/** Which statuses an attention item's kind reports. */
+export const attentionDomains: Record<AttentionItem['kind'], StatusDomain> = {
+  application: 'lifecycle',
+  cluster: 'cluster',
+  source: 'run',
+}
+
+const toneSeverity: Tone[] = ['err', 'warn', 'info', 'idle', 'ok']
+
+/**
+ * Worst first by the mark each item is drawn with. The API ranks a partial
+ * release level with a degraded cluster, which put a red mark under amber ones;
+ * within one tone its order stands.
+ */
+export function worstFirst(items: AttentionItem[]) {
+  const severity = (item: AttentionItem) =>
+    toneSeverity.indexOf(statusMeta(attentionDomains[item.kind] ?? 'lifecycle', item.status).tone)
+  return [...items].sort((a, b) => severity(a) - severity(b))
 }
 
 /**
- * When a KPI share earns a status colour. A tile coloured on every blip trains
- * people to ignore it, so a healthy-looking fleet stays plain ink and colour
- * is kept for a share that asks for action:
- *
- * - Sync success, 24h: one failed poll in dozens is normal cloud-API noise
- *   that the next run retries, so 95% and up is plain; below 95% (more than
- *   one failure in twenty) is a warning; below 80% means a source is failing
- *   outright and is an error.
- * - Healthy targets: 95% and up is plain, since a lone degraded target in a
- *   large fleet is already listed under "Needs attention"; below 95% is a
- *   warning, and below 80% — one target in five unhealthy — is an error.
- *
- * With nothing to judge (no runs, no targets) the tile stays plain.
+ * Why an item is listed. A release's message comes from its failed targets and
+ * can be empty; the row then says what its status alone means.
  */
-export const shareThresholds = {
-  syncSuccess: { warnBelow: 95, errBelow: 80 },
-  healthyTargets: { warnBelow: 95, errBelow: 80 },
-} as const
-
-export function shareTone(
-  percent: number | null,
-  { warnBelow, errBelow }: { warnBelow: number; errBelow: number },
-): Tone | undefined {
-  if (percent === null) return undefined
-  if (percent < errBelow) return 'err'
-  if (percent < warnBelow) return 'warn'
-  return undefined
-}
-
-/** Each day's success rate, with a gap on days nothing completed. */
-export function dailySuccessRates(days: SyncRunDay[] | undefined) {
-  return (days ?? []).map((day) => {
-    const completed = count(day.succeeded) + count(day.failed)
-    return completed > 0 ? (count(day.succeeded) / completed) * 100 : null
-  })
-}
-
-/** Change in fleet size across the series, e.g. +2 over 14 days. */
-export function seriesDelta(values: number[]) {
-  if (values.length < 2) return 0
-  return values[values.length - 1] - values[0]
-}
-
-export function runDurationMs(run: Pick<SyncRun, 'startedAt' | 'completedAt'>) {
-  if (!run.startedAt || !run.completedAt) return null
-  const ms = new Date(run.completedAt).getTime() - new Date(run.startedAt).getTime()
-  return Number.isFinite(ms) && ms >= 0 ? ms : null
-}
-
-/** "850ms", "12s", "1m 5s", "2h 4m". */
-export function formatDuration(ms: number) {
-  if (!Number.isFinite(ms) || ms < 0) return '—'
-  if (ms < 1000) return `${Math.round(ms)}ms`
-  const seconds = ms / 1000
-  if (seconds < 10) return `${Number(seconds.toFixed(1))}s`
-  if (seconds < 60) return `${Math.round(seconds)}s`
-  const minutes = Math.floor(seconds / 60)
-  if (minutes < 60) {
-    const rest = Math.round(seconds - minutes * 60)
-    return rest ? `${minutes}m ${rest}s` : `${minutes}m`
+export function attentionReason({ kind, status, message }: AttentionItem) {
+  if (message?.trim()) return message
+  const key = normalise(status)
+  if (kind === 'application' && key === 'partial') {
+    return 'Some targets failed or were offboarded; no message was reported'
   }
-  const hours = Math.floor(minutes / 60)
-  const rest = minutes - hours * 60
-  return rest ? `${hours}h ${rest}m` : `${hours}h`
-}
-
-export function formatShare(percent: number | null) {
-  if (percent === null) return '—'
-  // Never round a failure away: 99.6% is not 100%.
-  if (percent < 100 && percent > 99) return '99%'
-  return `${Math.round(percent)}%`
+  if (kind === 'application' && key === 'failed') {
+    return 'Every target failed; no message was reported'
+  }
+  if (kind === 'source' && key === 'failed') return 'The last sync failed; no message was reported'
+  return `Reported as ${statusWord(attentionDomains[kind] ?? 'lifecycle', status).toLowerCase()}, with no message`
 }
 
 /** Nothing discovered, onboarded, synced, or failing: the first-run state. */

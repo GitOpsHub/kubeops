@@ -1,207 +1,205 @@
-.source-summary {
-  margin-bottom: calc(var(--space-2) * -1);
-  color: var(--text-subtle);
-  font-size: var(--text-xs);
-  font-variant-numeric: tabular-nums;
-}
-
-.source-grid {
-  display: grid;
-  gap: var(--space-3);
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
-  list-style: none;
-}
-
-.source-card {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
+.sources-region {
   min-width: 0;
-  padding: var(--space-4);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-xs);
-  transition:
-    border-color var(--dur-fast) var(--ease-out),
-    box-shadow var(--dur-fast) var(--ease-out);
+  border-top: 1px solid var(--border);
 }
 
-.source-card:hover {
-  border-color: var(--border-strong);
-}
-
-.source-card.is-selected {
-  border-color: var(--accent-border);
-  box-shadow: 0 0 0 3px var(--accent-soft);
-}
-
-.source-card.is-disabled .source-logo,
-.source-card.is-disabled .source-history {
-  opacity: 0.55;
-}
-
-.source-card-head {
-  display: grid;
-  gap: var(--space-3);
-  grid-template-columns: 40px minmax(0, 1fr) auto;
-  align-items: center;
+.sources-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-4);
 }
 
 .source-logo {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  background: var(--surface-sunken);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
 }
 
-.source-logo svg {
-  width: 22px;
-  height: 22px;
-}
+/* Sources ---------------------------------------------------------------- */
 
 .source-identity {
   display: grid;
-  gap: 2px;
   min-width: 0;
 }
 
-.source-identity strong {
-  font-weight: var(--weight-semibold);
+.source-name {
+  display: inline-flex;
+  gap: var(--space-2);
+  align-items: center;
+  min-width: 0;
+  font-size: var(--text-sm);
 }
 
-.source-meta {
-  overflow: hidden;
-  color: var(--text-muted);
-  font-size: var(--text-xs);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+/* Lines up under the name, past the mark. */
+.source-scope {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+  max-width: 320px;
+  padding-left: 20px;
+  color: var(--text-subtle);
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-regular);
+  line-height: var(--leading-2xs);
 }
 
+.source-scope .btn {
+  width: 24px;
+  min-height: 24px;
+}
+
+.source-scope .btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* Breaks between regions, never at the hyphens inside one. */
 .source-regions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-1);
+  gap: 0 var(--space-1);
+  color: var(--text-muted);
 }
 
-.source-stats {
-  display: flex;
-  gap: var(--space-4);
-  align-items: center;
-  padding-top: var(--space-3);
-  border-top: 1px solid var(--border-subtle);
+.source-regions > span {
+  white-space: nowrap;
 }
 
-.source-count {
+.source-last-sync {
   display: grid;
-  flex: 0 0 auto;
-  line-height: 1.15;
+  justify-items: start;
+  white-space: nowrap;
 }
 
-.source-count strong {
-  font-family: var(--font-display);
-  font-size: var(--text-xl);
+.source-age {
+  color: var(--text-muted);
+}
+
+.source-age:is([data-tone='err'], [data-tone='warn']) {
+  color: var(--tone-fg);
   font-weight: var(--weight-semibold);
-  font-variant-numeric: tabular-nums;
 }
 
-.source-count span {
-  color: var(--text-subtle);
-  font-size: var(--text-2xs);
+.sources-table .is-selected,
+.sources-table .is-selected > :is(th, td) {
+  background: var(--surface-selected);
 }
 
-.source-sync {
-  min-width: 0;
+.sources-table .is-disabled,
+.sources-table .is-disabled .name-link {
   color: var(--text-muted);
-  font-size: var(--text-xs);
+  font-weight: var(--weight-regular);
 }
 
-.source-history {
+/* Why a row failed, on a line of its own: one line and the way to the rest,
+   lined up with the text of the row it belongs to. */
+:is(.sources-table, .runs-table) .data-table tr:has(+ .expanded-row) > :is(th, td) {
+  border-bottom: 0;
+}
+
+:is(.sources-table, .runs-table) .data-table .expanded-row > td {
+  height: auto;
+  padding: 0 var(--inset) var(--space-2) calc(var(--inset) + 20px);
+  box-shadow: inset 2px 0 0 var(--err-solid);
+}
+
+:is(.sources-table, .runs-table) .error-text {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  align-items: baseline;
+  max-width: var(--measure-facts);
+}
+
+:is(.sources-table, .runs-table).row-list .error-text-message {
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+/* "17h ago" is one word to the eye. */
+.run-started {
+  white-space: nowrap;
+}
+
+.runs-table td > .status {
+  vertical-align: top;
+}
+
+/* On a phone the reason comes before the button that retries, though the table
+   draws it after the row. */
+.sources-table.row-list > li {
   display: grid;
-  gap: var(--space-1);
-}
-
-.source-history-caption {
-  display: flex;
-  justify-content: space-between;
-  color: var(--text-subtle);
-  font-size: var(--text-2xs);
-}
-
-.source-error {
-  padding: var(--space-2) var(--space-3);
-  overflow-wrap: anywhere;
-  color: var(--err-fg);
-  background: var(--err-soft);
-  border: 1px solid var(--err-border);
-  border-radius: var(--radius-sm);
-  font-size: var(--text-xs);
-}
-
-.source-error summary {
-  cursor: pointer;
-  font-weight: var(--weight-medium);
-}
-
-.source-error p {
-  margin-top: var(--space-2);
-  color: var(--text-muted);
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  line-height: 1.55;
-}
-
-.source-card-foot {
-  display: flex;
-  margin-top: auto;
   gap: var(--space-2);
+  padding-block: var(--space-3);
+}
+
+.source-block {
+  display: contents;
+}
+
+.source-block > .btn {
+  order: 2;
+  width: 100%;
+}
+
+.sources-table .row-list-expanded {
+  order: 1;
+}
+
+.source-block-head {
+  display: flex;
+  gap: var(--space-3);
   align-items: center;
   justify-content: space-between;
 }
 
-.source-card-foot .link-button {
-  font-size: var(--text-xs);
+.source-block .source-scope {
+  max-width: none;
 }
 
-.source-card-foot .link-button[aria-pressed='true'] {
-  color: var(--accent);
-  font-weight: var(--weight-medium);
+/* A small laptop: tighter, so Sync now stays in view without scrolling. */
+@media (max-width: 1280px) {
+  :is(.sources-table, .runs-table) .data-table :is(th, td):not(:first-child, :last-child) {
+    padding-inline: var(--space-2);
+  }
+
+  .sources-table .data-table .source-scope {
+    max-width: 200px;
+  }
+
+  .sources-table .data-table .status-cell {
+    width: 6px;
+  }
 }
 
-/* Runs table ------------------------------------------------------------- */
+/* Regions are in the source's configuration; the action has to stay in reach. */
+@media (max-width: 960px) {
+  .sources-table .source-regions-column {
+    display: none;
+  }
+}
 
-.sync-runs-card {
-  scroll-margin-top: var(--space-7);
+/* Runs ------------------------------------------------------------------- */
+
+.sync-runs {
+  scroll-margin-top: var(--header-height);
 }
 
 .run-source {
   display: inline-flex;
   gap: var(--space-2);
   align-items: center;
-  max-width: 240px;
-  font-weight: var(--weight-medium);
-}
-
-.run-source-logo {
-  width: 16px;
-  height: 16px;
-  flex: 0 0 auto;
-}
-
-.run-status {
-  justify-items: start;
+  min-width: 0;
   max-width: 260px;
 }
 
-.run-error {
-  max-width: 100%;
-  color: var(--err-fg);
-  font-family: var(--font-mono);
+.run-block {
+  display: grid;
+  gap: var(--space-1) var(--space-3);
+  grid-template-columns: minmax(0, 1fr) auto;
 }
 
-.data-table tr.is-failed > td:first-child {
-  box-shadow: inset 2px 0 0 var(--err-solid);
+.run-block > :nth-child(even) {
+  text-align: right;
 }

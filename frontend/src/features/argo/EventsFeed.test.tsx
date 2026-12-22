@@ -51,10 +51,22 @@ describe('EventsFeed', () => {
 
     const pod = await screen.findByRole('region', { name: 'Pod payments-api-abc' })
     expect(groupNames()).toEqual(['Pod payments-api-abc', 'Application payments-api'])
-    expect(pod).toHaveTextContent('7 warnings')
-    expect(within(pod).getByText('×7')).toBeInTheDocument()
+    // Counted as the summary and the tab count them; repeats are said per event.
+    expect(pod).toHaveTextContent('1 warning')
+    expect(pod).not.toHaveTextContent('7 warnings')
+    expect(await screen.findByRole('tab', { name: 'Events 1' })).toBeInTheDocument()
+    expect(within(pod).getByText('7 times')).toBeInTheDocument()
+    expect(await screen.findByText('3 events, 1 warning')).toBeInTheDocument()
+
+    // Routine events wait behind a count while something is wrong.
+    expect(within(pod).getAllByRole('listitem')).toHaveLength(1)
+    const more = within(pod).getByRole('button', {
+      name: '1 normal event for payments-api-abc',
+    })
+    expect(more).toHaveAttribute('aria-expanded', 'false')
+    await user.click(more)
+    expect(more).toHaveAttribute('aria-expanded', 'true')
     expect(within(pod).getAllByRole('listitem')).toHaveLength(2)
-    expect(screen.getByText('3 events · 1 warning')).toBeInTheDocument()
 
     await user.click(screen.getByRole('switch', { name: 'Warnings only' }))
     expect(groupNames()).toEqual(['Pod payments-api-abc'])
@@ -63,9 +75,11 @@ describe('EventsFeed', () => {
     ).toHaveLength(1)
     await user.click(screen.getByRole('switch', { name: 'Warnings only' }))
 
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Kind' }), 'Application')
+    await user.click(screen.getByRole('button', { name: 'Kind All' }))
+    await user.click(await screen.findByRole('menuitemradio', { name: 'Application' }))
     expect(groupNames()).toEqual(['Application payments-api'])
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Kind' }), '')
+    await user.click(screen.getByRole('button', { name: 'Kind Application' }))
+    await user.click(await screen.findByRole('menuitemradio', { name: 'All' }))
 
     await user.type(screen.getByRole('searchbox', { name: 'Search events' }), 'image already')
     expect(groupNames()).toEqual(['Pod payments-api-abc'])
@@ -103,7 +117,11 @@ describe('EventsFeed', () => {
     const eventCalls = fetchMock.mock.calls
       .map(([url]) => String(url))
       .filter((url) => url.includes('/events'))
-    expect(eventCalls.at(-1)).toContain('uid=uid-pod')
+    // The tab's count is asked for apart from the feed, for the whole application.
+    expect(eventCalls).toContainEqual(expect.stringContaining('uid=uid-pod'))
+
+    // The tab still counts the application's warnings, not this object's.
+    expect(await screen.findByRole('tab', { name: 'Events 1' })).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Show application events' }))
     await waitFor(() => expect(groupNames()).toHaveLength(2))
@@ -117,7 +135,7 @@ describe('EventsFeed', () => {
     })
     renderApp('/applications/onboarding-1?target=target-1&tab=events&uid=uid-pod')
 
-    expect(await screen.findByRole('tab', { name: 'Events' })).toHaveAttribute(
+    expect(await screen.findByRole('tab', { name: /^Events/ })).toHaveAttribute(
       'aria-selected',
       'true',
     )
@@ -127,7 +145,9 @@ describe('EventsFeed', () => {
     const eventCalls = fetchMock.mock.calls
       .map(([url]) => String(url))
       .filter((url) => url.includes('/events'))
-    expect(eventCalls.at(-1)).toMatch(/\/targets\/target-1\/events\?uid=uid-pod$/)
+    expect(eventCalls).toContainEqual(
+      expect.stringMatching(/\/targets\/target-1\/events\?uid=uid-pod$/),
+    )
   })
 
   it('explains an empty feed', async () => {

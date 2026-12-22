@@ -1,267 +1,114 @@
-/* Frame ------------------------------------------------------------------ */
+/* Every step shares the sheet's edge; prose and fields stop at a readable
+   width while tables run across the whole column. */
 
-.wizard {
-  display: grid;
-  gap: var(--space-4);
-  min-width: 0;
+.onboarding-page {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100dvh - var(--header-height));
+  padding-bottom: 0;
+}
+
+/* The rule between the form and the plan runs to the end of the sheet. */
+.onboarding-page > .split-layout {
+  flex: 1;
 }
 
 .wizard-progress {
-  padding: var(--space-3) var(--space-4);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  max-width: calc(var(--measure) + 2 * var(--inset));
+  padding: 0 var(--inset) var(--space-4);
 }
 
-.wizard-layout {
-  display: grid;
-  gap: var(--space-4);
-  grid-template-columns: minmax(0, 1fr) 320px;
-  align-items: start;
-}
-
-.wizard-layout--review {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-/* Step panel ------------------------------------------------------------- */
-
-.wizard-panel {
-  display: grid;
-  min-width: 0;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-}
-
-.wizard-panel-header {
-  display: grid;
-  gap: var(--space-1);
-  padding: var(--space-5) var(--space-5) 0;
-}
-
-.wizard-kicker {
-  color: var(--accent);
-  font-size: var(--text-xs);
-  font-variant-numeric: tabular-nums;
-  font-weight: var(--weight-semibold);
-}
-
-.wizard-panel-header h2 {
-  font-size: var(--text-lg);
-  font-weight: var(--weight-semibold);
-}
-
-.wizard-panel-header h2:focus {
-  outline: none;
-}
-
-.wizard-panel-header h2:focus-visible {
-  outline: var(--focus-ring-width) solid var(--focus-ring-color);
-  outline-offset: var(--focus-ring-offset);
-}
-
-.wizard-panel-header p:last-child {
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-}
-
-/* Keyed on the step, so each new step eases in once; errors and typing do
-   not re-trigger it. */
-.wizard-panel-body {
-  display: grid;
-  gap: var(--space-4);
-  min-width: 0;
-  padding: var(--space-5);
-  animation: wizard-step-in var(--dur-base) var(--ease-out);
-}
-
-@keyframes wizard-step-in {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-}
-
-.wizard-panel-footer {
-  position: sticky;
-  bottom: 0;
-  display: flex;
-  gap: var(--space-2);
-  justify-content: space-between;
-  padding: var(--space-3) var(--space-5);
-  background: var(--surface);
+.wizard-progress + * {
   border-top: 1px solid var(--border);
-  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
 }
 
-.wizard-panel-footer .btn svg {
-  width: 16px;
-  height: 16px;
+.wizard-form {
+  min-width: 0;
+}
+
+.wizard-step-header {
+  display: grid;
+  gap: 2px;
+  padding: var(--space-5) var(--inset) var(--space-4);
+}
+
+.wizard-step-header > p {
+  max-width: var(--measure);
+  color: var(--text-muted);
 }
 
 .wizard-fields {
   display: grid;
-  gap: var(--space-4);
+  gap: var(--space-5) var(--space-4);
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  max-width: calc(var(--measure) + 2 * var(--inset));
+  padding: 0 var(--inset) var(--space-6);
+}
+
+.wizard-fields > :first-child {
+  grid-column: 1 / -1;
 }
 
 .wizard-fields .select {
   width: 100%;
 }
 
-.wizard-placeholder {
-  padding: var(--space-3);
-  color: var(--text-muted);
-  background: var(--surface-sunken);
-  border-radius: var(--radius-md);
-  font-size: var(--text-xs);
-}
-
-.tabular {
-  font-variant-numeric: tabular-nums;
-}
-
-/* Application and scope --------------------------------------------------- */
-
-.derived-identity,
-.scope-preview {
+.wizard-values {
   display: grid;
+  gap: var(--space-4);
+  max-width: calc(var(--measure) + 2 * var(--inset));
+  padding: 0 var(--inset) var(--space-6);
+}
+
+/* A button's own width, not the column's. */
+.use-defaults {
+  justify-self: start;
+}
+
+/* In reach however long the list of clusters is. */
+.wizard-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: var(--z-sticky);
+  display: flex;
   gap: var(--space-3);
-  padding: var(--space-4);
-  background: var(--surface-sunken);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
+  align-items: center;
+  padding: var(--space-3) var(--inset);
+  background: var(--surface);
+  border-block: 1px solid var(--border);
 }
 
-.scope-preview {
-  border-left: 3px solid var(--tone-solid);
-}
-
-.derived-identity-title {
-  color: var(--text-muted);
-  font-size: var(--text-xs);
-  font-weight: var(--weight-medium);
-}
-
-.derived-identity > .subtle {
-  font-size: var(--text-xs);
-}
-
-.derived-identity dd,
-.scope-preview dd {
-  overflow-wrap: anywhere;
+.wizard-footer-end {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  align-items: center;
+  justify-content: flex-end;
+  margin-left: auto;
 }
 
 /* Targets ------------------------------------------------------------------ */
 
-.target-picker {
-  display: grid;
-  gap: var(--space-3);
-  min-width: 0;
-}
-
-.target-toolbar {
+.target-selection {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-3) var(--space-5);
+  gap: 0 var(--space-4);
   align-items: center;
-  justify-content: space-between;
-}
-
-.target-toolbar .search-input {
-  flex: 1 1 240px;
-  max-width: 360px;
-}
-
-.wizard-table {
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-}
-
-.wizard-table[data-invalid] {
-  border-color: var(--err-border);
-}
-
-.wizard-table .data-table td {
-  height: 40px;
-  /* The frame scrolls sideways; wrapping broke cluster names at each hyphen. */
-  white-space: nowrap;
-}
-
-.wizard-table-caption {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  justify-content: space-between;
-  padding: var(--space-2) var(--space-4);
-  color: var(--text-muted);
-  background: var(--surface-sunken);
-  border-bottom: 1px solid var(--border);
   font-size: var(--text-xs);
 }
 
-.target-selection {
-  display: inline-flex;
-  gap: var(--space-3);
-  align-items: center;
+.target-table .col-select {
+  width: 1%;
+  padding-right: 0;
 }
 
-.target-selection strong {
-  color: var(--text);
-  font-weight: var(--weight-semibold);
-}
-
-.col-select {
-  width: 44px;
-}
-
-.checkbox {
+.target-checkbox {
   display: block;
+  flex: 0 0 auto;
   width: 16px;
   height: 16px;
   margin: 0;
   accent-color: var(--accent);
-}
-
-.target-table tbody tr:not(.target-group) {
-  cursor: pointer;
-}
-
-.target-table tr.is-selected > td {
-  background: var(--surface-selected);
-}
-
-.target-table .target-group th {
-  padding-block: var(--space-2);
-  color: var(--text);
-  background: var(--surface);
-  border-top: 1px solid var(--border);
-  font-size: var(--text-xs);
-  font-weight: var(--weight-semibold);
-  text-align: left;
-}
-
-.target-group-label {
-  display: inline-flex;
-  vertical-align: middle;
-  gap: var(--space-2);
-  align-items: center;
-}
-
-.target-group-label svg {
-  width: 16px;
-  height: 16px;
-}
-
-.target-group-meta {
-  color: var(--text-subtle);
-  font-weight: var(--weight-regular);
-}
-
-.target-name {
-  font-weight: var(--weight-medium);
 }
 
 /* Identifiers read badly broken across lines; the table scrolls instead. */
@@ -269,16 +116,62 @@
   white-space: nowrap;
 }
 
+.target-table td > .status {
+  display: flex;
+}
+
+.target-table tr.is-selected > :is(th, td),
+.target-table.row-list > li.is-selected {
+  background: var(--surface-selected);
+}
+
+.target-name {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  min-width: 0;
+  color: var(--text);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+}
+
+.target-name > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.target-name > svg,
+.review-targets svg:not(.status-mark) {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+}
+
+.target-row {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+}
+
+.target-row-copy {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+
+.target-row-line {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+}
+
 .target-error {
   display: flex;
   gap: var(--space-2);
   align-items: center;
-}
-
-.target-error svg {
-  flex: 0 0 auto;
-  width: 14px;
-  height: 14px;
 }
 
 /* Values ------------------------------------------------------------------- */
@@ -321,12 +214,7 @@
 .code-editor-gutter .is-error {
   display: grid;
   place-items: center end;
-  color: var(--code-err);
-}
-
-.code-editor-gutter svg {
-  width: 12px;
-  height: 12px;
+  min-height: 1.7em;
 }
 
 .code-editor .code-editor-input {
@@ -357,25 +245,32 @@
 
 .values-status {
   display: inline-flex;
-  gap: var(--space-1);
+  gap: 6px;
   align-items: center;
-  color: var(--tone-fg);
 }
 
-.values-status svg {
-  width: 14px;
-  height: 14px;
+.values-status[data-tone='ok'] {
+  color: var(--ok-fg);
+}
+
+.secrets-note {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.secrets-note > svg {
+  flex: 0 0 auto;
+  margin-top: 4px;
 }
 
 .chart-defaults {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border-top: 1px solid var(--border);
 }
 
-.chart-defaults summary {
-  padding: var(--space-2) var(--space-3);
-  color: var(--text-muted);
-  font-size: var(--text-sm);
+.chart-defaults > summary {
+  min-height: var(--control);
+  padding-block: 6px;
+  font-size: var(--text-xs);
   cursor: pointer;
 }
 
@@ -386,190 +281,161 @@
   padding: var(--space-3);
   color: var(--code-fg);
   background: var(--code-bg);
-  border-radius: 0 0 var(--radius-md) var(--radius-md);
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
+  border: 1px solid var(--code-border);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-2xs);
   line-height: 1.7;
 }
 
 /* Review ------------------------------------------------------------------- */
 
-.review-section {
-  display: grid;
-  gap: var(--space-3);
-  padding-bottom: var(--space-4);
-  border-bottom: 1px solid var(--border-subtle);
-}
-
-.review-section:last-child {
-  padding-bottom: 0;
-  border-bottom: 0;
-}
-
-.review-section-header {
-  display: flex;
-  gap: var(--space-3);
-  align-items: baseline;
-  justify-content: space-between;
-}
-
-.review-section-header h3 {
-  font-size: var(--text-sm);
-  font-variant-numeric: tabular-nums;
-  font-weight: var(--weight-semibold);
-}
-
 .review-targets {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
   gap: var(--space-2);
   list-style: none;
 }
 
 .review-targets li {
-  display: inline-flex;
-  gap: var(--space-2);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--space-3);
   align-items: center;
-  padding: var(--space-1) var(--space-3);
-  background: var(--surface-sunken);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-pill);
-  font-size: var(--text-sm);
-}
-
-.review-targets svg {
-  width: 16px;
-  height: 16px;
+  font-size: var(--text-xs);
 }
 
 .review-targets strong {
-  font-weight: var(--weight-medium);
-}
-
-/* Live plan ---------------------------------------------------------------- */
-
-.wizard-aside {
-  position: sticky;
-  top: calc(var(--header-height) + var(--space-4));
-  display: grid;
-  gap: var(--space-3);
-  padding: var(--space-4);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-}
-
-.wizard-aside-header h2 {
-  font-size: var(--text-sm);
   font-weight: var(--weight-semibold);
 }
 
-.wizard-aside-header p {
-  color: var(--text-muted);
+.review-resources {
+  border-collapse: collapse;
   font-size: var(--text-xs);
 }
 
-.plan-list {
-  display: grid;
-  gap: var(--space-1);
+.review-resources td {
+  height: 28px;
+  padding: 2px var(--space-5) 2px 0;
+  overflow-wrap: anywhere;
+}
+
+.review-resources td:first-child {
+  color: var(--text-subtle);
+  overflow-wrap: normal;
+  white-space: nowrap;
+}
+
+/* Release plan ------------------------------------------------------------- */
+
+/* The split already draws the rule above it. */
+.split-layout > .split-layout-side > .plan {
+  border-top: 0;
+}
+
+.plan-tree {
+  font-size: var(--text-xs);
+  line-height: var(--leading-2xs);
   list-style: none;
 }
 
-.plan-list li {
-  display: flex;
-  gap: var(--space-2);
-  align-items: flex-start;
-  padding: var(--space-2);
-  border-radius: var(--radius-sm);
+.plan-tree .plan-tree {
+  padding-left: 7px;
 }
 
-.plan-list li:hover {
-  background: var(--surface-hover);
+/* One elbow per child, and a line down to the next sibling. */
+.plan-tree .plan-tree > li {
+  position: relative;
+  padding-left: 20px;
 }
 
-.plan-list-icon {
-  display: grid;
-  flex: 0 0 auto;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  color: var(--accent);
-  background: var(--accent-soft);
-  border-radius: var(--radius-sm);
-}
-
-.plan-list-icon svg {
-  width: 14px;
-  height: 14px;
-}
-
-.plan-list-copy {
-  display: grid;
-  min-width: 0;
-}
-
-.plan-list-kind {
-  color: var(--text-muted);
-  font-size: var(--text-xs);
-}
-
-.plan-list-name {
-  display: inline-flex;
-  gap: var(--space-1);
-  align-items: center;
-  overflow-wrap: anywhere;
-  font-size: var(--text-xs);
-}
-
-.plan-list-name svg {
-  flex: 0 0 auto;
+.plan-tree .plan-tree > li::before {
+  position: absolute;
+  top: 0;
+  left: 0;
   width: 12px;
-  height: 12px;
+  height: 14px;
+  border: solid var(--border-strong);
+  border-width: 0 0 1px 1px;
+  content: '';
+}
+
+.plan-tree .plan-tree > li:not(:last-child)::after {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  border-left: 1px solid var(--border-strong);
+  content: '';
+}
+
+.plan-node {
+  display: grid;
+  gap: 1px;
+  padding: 6px 0;
+}
+
+.plan-label {
+  color: var(--text-muted);
+  font-size: var(--text-2xs);
+}
+
+.plan-note {
   color: var(--text-subtle);
 }
 
-/* Responsive --------------------------------------------------------------- */
+.plan-name {
+  overflow-wrap: anywhere;
+  font-size: var(--text-2xs);
+}
+
+.plan-waiting {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  min-height: 16px;
+  color: var(--text-subtle);
+  font-size: var(--text-2xs);
+}
+
+.plan-dash {
+  width: 72px;
+  border-top: 1px dashed var(--border-control);
+}
+
+.plan-fold {
+  padding: 0 var(--inset) var(--space-4);
+}
+
+.plan-fold > summary {
+  min-height: 44px;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  line-height: 44px;
+  cursor: pointer;
+}
 
 @media (max-width: 1280px) {
-  .wizard-layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  /* The review step carries the full plan; narrower screens rely on it. */
-  .wizard-aside {
-    display: none;
+  .onboarding-page > .split-layout {
+    align-content: start;
   }
 }
 
 @media (max-width: 640px) {
-  .wizard-progress {
-    padding: var(--space-2) var(--space-3);
-  }
-
-  /* Markers only: the panel's "Step N of 5" kicker names the current step. */
-  .wizard-progress .stepper-copy,
-  .wizard-progress .stepper-step--current .stepper-copy {
-    display: none;
-  }
-
-  .wizard-panel-header,
-  .wizard-panel-body {
-    padding-inline: var(--space-4);
-  }
-
-  .wizard-panel-footer {
-    padding-inline: var(--space-4);
+  .wizard-step-header {
+    padding-top: var(--space-4);
   }
 
   .wizard-fields {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .target-toolbar .search-input {
-    max-width: none;
+  .review-resources td {
+    display: block;
+    height: auto;
+    padding: 0;
   }
 
-  .target-table .col-optional {
-    display: none;
+  .review-resources tr {
+    display: block;
+    padding-block: var(--space-1);
   }
 }

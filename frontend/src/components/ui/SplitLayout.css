@@ -1,0 +1,22 @@
+.split-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, var(--side-width));
+}
+
+.split-layout > * {
+  min-width: 0;
+}
+
+.split-layout-side {
+  border-left: 1px solid var(--border);
+}
+
+@media (max-width: 1280px) {
+  .split-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .split-layout-side {
+    border-left: 0;
+  }
+}

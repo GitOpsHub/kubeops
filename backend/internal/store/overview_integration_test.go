@@ -166,8 +166,8 @@ func TestOverviewAggregates(t *testing.T) {
 		{model.AttentionApplication, "alpha", "failed"},
 		{model.AttentionCluster, "c2", "failed"},
 		{model.AttentionSource, "GCP B", "failed"},
-		{model.AttentionApplication, "beta", "partial"},
 		{model.AttentionCluster, "c4", "degraded"},
+		{model.AttentionApplication, "beta", "partial"},
 		{model.AttentionSource, "AWS A", "stale"},
 	}
 	if !reflect.DeepEqual(attention, want) {

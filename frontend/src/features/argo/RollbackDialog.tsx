@@ -4,6 +4,7 @@ import { errorMessage } from '../../api/client'
 import type { ApplicationOnboarding } from '../../api/onboarding'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { useToast } from '../../components/ui/toast-context'
+import { plural } from '../../lib/format'
 import { shortSha } from './operation-phases'
 import { ValuesDiff } from './ValuesDiff'
 import './argo.css'
@@ -49,7 +50,7 @@ export function RollbackDialog({
     try {
       const next = await rollbackApplication(record.id, commit.sha)
       toast.success(
-        `Rolled back ${record.environment}-${record.region} values to ${short}. Argo CD is syncing ${clusters.length} ${clusters.length === 1 ? 'cluster' : 'clusters'}.`,
+        `Rolled back ${record.environment}-${record.region} values to ${short}. Argo CD is syncing ${plural(clusters.length, 'cluster')}.`,
       )
       onRolledBack(next)
       onClose()
@@ -74,8 +75,8 @@ export function RollbackDialog({
       onOpenChange={(open) => !open && onClose()}
       size="md"
       title={`Roll back ${record.name} to ${short}?`}
-      kicker={`${record.environment} · ${record.region}`}
-      description={`KubeOps commits ${path} as it was at ${short} to ${branch} as a new commit, then Argo CD syncs it.`}
+      kicker={`${record.environment}, ${record.region}`}
+      description={`KubeOps commits ${path} as it was at ${short} to Git, on ${branch}, and Argo CD syncs it.`}
       confirmLabel="Roll back"
       submittingLabel="Rolling back…"
       submitting={submitting}
@@ -97,8 +98,8 @@ export function RollbackDialog({
           <span className="mono">{path}</span>. Nothing is force-pushed; history is kept.
         </li>
         <li>
-          Automated sync applies it to {clusters.length}{' '}
-          {clusters.length === 1 ? 'cluster' : 'clusters'}: {clusters.join(', ') || 'none'}.
+          Automated sync applies it to {plural(clusters.length, 'cluster')}:{' '}
+          {clusters.join(', ') || 'none'}.
         </li>
         <li>
           Not rolled back: the chart revision ({record.chartName} {record.chartRevision}) and the

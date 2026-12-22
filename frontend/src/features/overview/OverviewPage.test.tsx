@@ -19,33 +19,110 @@ describe('OverviewPage', () => {
     vi.restoreAllMocks()
   })
 
-  it('makes one request for the whole dashboard', async () => {
+  it('reads the overview once and the clusters behind it, but not the applications', async () => {
     const { fetchMock } = mockAPI()
     renderApp()
 
-    await screen.findByRole('region', { name: 'Recent sync runs' })
-    const overviewCalls = fetchMock.mock.calls.filter(([request]) =>
-      String(request).includes('/overview'),
-    )
-    expect(overviewCalls).toHaveLength(1)
-    expect(
-      fetchMock.mock.calls.some(([request]) =>
-        String(request).includes('/application-onboardings'),
-      ),
-    ).toBe(false)
+    await screen.findByRole('region', { name: 'Discovery' })
+    const calls = fetchMock.mock.calls.map(([request]) => String(request))
+    expect(calls.filter((url) => url.includes('/overview'))).toHaveLength(1)
+    expect(calls.filter((url) => url.includes('/clusters?'))).toHaveLength(1)
+    expect(calls.some((url) => url.includes('/application-onboardings'))).toBe(false)
   })
 
-  it('leads with KPI tiles computed from the overview', async () => {
+  it('leads with the verdict and what it covers', async () => {
+    mockAPI({
+      clusterStatus: 'degraded',
+      applications: [buildApplication({ status: 'failed' })],
+    })
+    const { container } = renderApp()
+
+    expect(
+      await screen.findByText('1 application and 1 cluster need attention'),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/^Checked \d\d:\d\d: application status, cluster status and source syncs$/),
+    ).toBeInTheDocument()
+    expect(await axe(container)).toHaveNoViolations()
+  })
+
+  it('gives the page to the fleet when nothing needs attention', async () => {
+    mockAPI()
+    renderApp()
+
+    expect(await screen.findByText('Nothing needs attention')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Needs attention' })).not.toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Fleet' })).toHaveTextContent('6 clusters')
+  })
+
+  it('draws each cluster as a link to its drawer, under its source', async () => {
+    mockAPI({
+      clusters: [
+        buildCluster(),
+        buildCluster('degraded', { id: 'cluster-2', name: 'payments-pci' }),
+        buildCluster('active', {
+          id: 'cluster-3',
+          name: 'gke-ml',
+          sourceId: 'gcp',
+          lastSeenAt: minutesAgo(300),
+        }),
+      ],
+      sources: [
+        buildSource(),
+        buildSource({ id: 'gcp', provider: 'gcp', name: 'GCP Data', lastSyncStatus: 'failed' }),
+      ],
+    })
+    renderApp()
+
+    const aws = await screen.findByRole('list', { name: 'Clusters in AWS Platform' })
+    expect(within(aws).getByRole('link', { name: 'payments-pci, Degraded' })).toHaveAttribute(
+      'href',
+      '/clusters?cluster=cluster-2',
+    )
+    // A failed source cannot vouch for its clusters, so they are dated.
+    const gcp = screen.getByRole('list', { name: 'Clusters in GCP Data' })
+    expect(within(gcp).getByRole('link', { name: 'gke-ml, Active as of 5h ago' })).toHaveClass(
+      'is-stale',
+    )
+    const fleet = screen.getByRole('region', { name: 'Fleet' })
+    expect(within(fleet).getByText('Last sync failed')).toBeInTheDocument()
+    expect(within(fleet).getByRole('link', { name: 'GCP Data' })).toHaveAttribute(
+      'href',
+      '/sources?source=gcp',
+    )
+  })
+
+  it('counts targets and releases, linking releases to the filtered list', async () => {
     mockAPI({
       applications: [
         buildApplication({
-          status: 'healthy',
+          status: 'failed',
           targets: [
-            buildTarget({ healthStatus: 'Healthy', syncStatus: 'Synced', status: 'healthy' }),
+            buildTarget({ healthStatus: 'Healthy', syncStatus: 'Synced' }),
             buildTarget({ id: 'target-2', healthStatus: 'Degraded', syncStatus: 'OutOfSync' }),
           ],
         }),
+        buildApplication({ id: 'billing', name: 'billing-api', status: 'healthy', targets: [] }),
       ],
+    })
+    renderApp()
+
+    const delivery = await screen.findByRole('region', { name: 'Delivery' })
+    expect(delivery).toHaveTextContent('2 targets')
+    expect(within(delivery).getByRole('figure', { name: 'Targets by health' })).toHaveTextContent(
+      /Healthy1Degraded1/,
+    )
+    expect(within(delivery).getByRole('figure', { name: 'Targets by sync' })).toHaveTextContent(
+      /Synced1Out of sync1/,
+    )
+    expect(within(delivery).getByRole('link', { name: 'Failed 1' })).toHaveAttribute(
+      'href',
+      '/applications?status=failed',
+    )
+  })
+
+  it('charts sync activity and says how the last day went', async () => {
+    mockAPI({
       syncRuns: [
         buildSyncRun({ startedAt: minutesAgo(5), completedAt: minutesAgo(4) }),
         buildSyncRun({ id: 'run-2', status: 'failed', completedAt: minutesAgo(30) }),
@@ -53,56 +130,18 @@ describe('OverviewPage', () => {
     })
     renderApp()
 
-    const clusters = await screen.findByRole('link', { name: /^Clusters6/ })
-    expect(clusters).toHaveAttribute('href', '/clusters')
+    const discovery = await screen.findByRole('region', { name: 'Discovery' })
     expect(
-      within(clusters).getByRole('img', { name: /^Fleet size, last 14 days\. From 6 to 6/ }),
+      within(discovery).getByText('1 of 2 runs succeeded in the last 24 h'),
     ).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /^Applications1/ })).toHaveTextContent(
-      '1 healthy · 0 need attention',
-    )
-    expect(screen.getByRole('link', { name: /^Healthy targets50%/ })).toHaveTextContent(
-      '1 of 2 targets healthy',
-    )
-    expect(screen.getByRole('link', { name: /^Sync success · 24h50%/ })).toHaveTextContent(
-      '1 of 2 runs',
-    )
-  })
-
-  it('charts providers, application health, and sync activity with legend links', async () => {
-    mockAPI({
-      applications: [
-        buildApplication({ status: 'failed' }),
-        buildApplication({ id: 'billing', name: 'billing-api', status: 'healthy' }),
-      ],
-    })
-    const { container } = renderApp()
-
-    const providers = await screen.findByRole('region', { name: 'Clusters by provider' })
+    expect(within(discovery).getByRole('table', { name: 'Sync runs per day' })).toBeInTheDocument()
     expect(
-      within(providers).getByRole('figure', { name: 'Clusters by provider: EKS 1, AKS 3, GKE 2' }),
+      within(discovery).getByRole('table', { name: 'Sync run duration per day' }),
     ).toBeInTheDocument()
-    expect(within(providers).getByRole('link', { name: /AKS/ })).toHaveAttribute(
+    expect(within(discovery).getByRole('link', { name: 'All runs' })).toHaveAttribute(
       'href',
-      '/clusters?provider=azure',
+      '/sources',
     )
-
-    const health = screen.getByRole('region', { name: 'Applications by health' })
-    expect(within(health).getByRole('link', { name: /Failed\s*1/ })).toHaveAttribute(
-      'href',
-      '/applications?status=failed',
-    )
-    expect(within(health).getByRole('figure', { name: 'Target sync' })).toHaveTextContent(
-      'Out of Sync',
-    )
-
-    const activity = screen.getByRole('region', { name: 'Sync activity' })
-    expect(within(activity).getByRole('table', { name: 'Sync runs per day' })).toBeInTheDocument()
-    expect(
-      within(activity).getByRole('table', { name: 'Sync run duration per day' }),
-    ).toBeInTheDocument()
-
-    expect(await axe(container)).toHaveNoViolations()
   })
 
   it('lists every attention item, worst first, linking to filtered views', async () => {
@@ -118,63 +157,41 @@ describe('OverviewPage', () => {
           lastSyncAt: minutesAgo(60),
         }),
       ],
-      applications: Array.from({ length: 6 }, (_, index) =>
+      applications: Array.from({ length: 7 }, (_, index) =>
         buildApplication({ id: `app-${index}`, name: `app-${index}`, status: 'partial' }),
       ),
     })
     renderApp()
 
     const attention = await screen.findByRole('region', { name: 'Needs attention' })
-    expect(within(attention).getByText('9 items, worst first')).toBeInTheDocument()
-    const links = within(attention).getAllByRole('link')
-    // Six shown before "View all"; the failed source outranks partial releases.
-    expect(links).toHaveLength(6)
-    expect(links[0]).toHaveAccessibleName(/AWS Platform.*AccessDenied.*Source.*failed/)
-    expect(links[0]).toHaveAttribute('href', '/sources?source=aws-platform')
+    // Eight shown before "Show all"; errors outrank partial releases.
+    const rows = within(attention).getAllByRole('listitem')
+    expect(rows).toHaveLength(8)
+    expect(rows[0]).toHaveTextContent(/AWS Platform\s*Source\s*AccessDenied\s*Failed/)
+    expect(within(rows[0]).getByRole('link', { name: 'AWS Platform' })).toHaveAttribute(
+      'href',
+      '/sources?source=aws-platform',
+    )
 
-    await user.click(within(attention).getByRole('button', { name: 'View all 9' }))
-    const expanded = within(attention).getAllByRole('link')
-    expect(expanded).toHaveLength(9)
-    expect(expanded[7]).toHaveAccessibleName(/prod-us-east.*Cluster.*degraded/)
-    expect(expanded[7]).toHaveAttribute(
+    // The API ranks a degraded cluster level with partial releases; its red mark
+    // must not end up under their amber ones.
+    expect(rows[1]).toHaveTextContent(/prod-us-east\s*Cluster.*Degraded/)
+    expect(within(rows[1]).getByRole('link', { name: 'prod-us-east' })).toHaveAttribute(
       'href',
       '/clusters?source=aws-platform&status=degraded&search=prod-us-east',
     )
-    expect(expanded[8]).toHaveAccessibleName(/GCP.*No successful sync.*Source.*stale/)
+    // A release without a message still says why it is here.
+    expect(rows[2]).toHaveTextContent('Some targets failed or were offboarded')
+
+    await user.click(within(attention).getByRole('button', { name: 'Show all 10' }))
+    const expanded = within(attention).getAllByRole('listitem')
+    expect(expanded).toHaveLength(10)
+    expect(expanded[8]).toHaveTextContent(/app-6\s*Application.*Partial/)
+    expect(expanded[9]).toHaveTextContent(/GCP\s*Source.*No successful sync.*Stale/)
     expect(within(attention).getByRole('button', { name: 'Show fewer' })).toHaveAttribute(
       'aria-expanded',
       'true',
     )
-  })
-
-  it('shows recent sync runs as a table with outcome and duration', async () => {
-    mockAPI({
-      syncRuns: [
-        buildSyncRun({
-          discoveredCount: 4,
-          changedCount: 2,
-          removedCount: 1,
-          startedAt: '2026-09-24T10:00:00Z',
-          completedAt: '2026-09-24T10:00:42Z',
-        }),
-        buildSyncRun({
-          id: 'run-2',
-          sourceName: 'Azure Platform',
-          provider: 'azure',
-          trigger: 'manual',
-          status: 'running',
-          completedAt: null,
-        }),
-      ],
-    })
-    renderApp()
-
-    const region = await screen.findByRole('region', { name: 'Recent sync runs' })
-    const rows = within(
-      within(region).getByRole('table', { name: 'Recent sync runs' }),
-    ).getAllByRole('row')
-    expect(rows[1]).toHaveTextContent(/AWS Platform\s*Scheduled\s*succeeded\s*4\s*2\s*1\s*42s/)
-    expect(rows[2]).toHaveTextContent(/Azure Platform\s*Manual\s*running\s*1\s*0\s*0\s*In progress/)
   })
 
   it('explains how to add a cloud source when the fleet is empty', async () => {
@@ -200,9 +217,9 @@ describe('OverviewPage', () => {
     renderApp()
 
     expect(await screen.findByText('Loading overview…')).toBeInTheDocument()
-    // The cards are already in place, so nothing jumps when the data lands.
+    // The regions are already in place, so nothing jumps when the data lands.
     expect(screen.getByRole('region', { name: 'Needs attention' })).toBeInTheDocument()
-    expect(screen.getByRole('region', { name: 'Sync activity' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Fleet' })).toBeInTheDocument()
   })
 
   it('offers a retry when the overview cannot be loaded', async () => {
@@ -223,18 +240,26 @@ describe('OverviewPage', () => {
 
     failing = false
     await user.click(within(alert).getByRole('button', { name: 'Try again' }))
-    expect(await screen.findByRole('region', { name: 'Recent sync runs' })).toBeInTheDocument()
+    expect(await screen.findByRole('region', { name: 'Discovery' })).toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
-  it('keeps unknown providers in the donut as Other', async () => {
-    mockAPI({
-      sources: [buildSource({ clusterCount: 2 })],
-      clusters: [buildCluster()],
-    })
-    const { fetchMock } = { fetchMock: vi.mocked(globalThis.fetch) }
+  it.each([
+    {
+      name: 'cannot be loaded',
+      clusters: () => Response.json({ error: 'timed out' }, { status: 500 }),
+      note: true,
+    },
+    {
+      name: 'is too long to draw',
+      clusters: () => Response.json({ items: [], total: 301, page: 1, pageSize: 200 }),
+      note: false,
+    },
+  ])('falls back to totals when the cluster list $name', async ({ clusters, note }) => {
+    const { fetchMock } = mockAPI({ sources: [buildSource({ clusterCount: 2 })] })
     const original = fetchMock.getMockImplementation()!
     fetchMock.mockImplementation(async (request, init) => {
+      if (String(request).includes('/clusters?')) return clusters()
       const response = await original(request, init)
       if (!String(request).includes('/overview')) return response
       const body = await response.json()
@@ -244,9 +269,18 @@ describe('OverviewPage', () => {
     })
     renderApp()
 
-    const providers = await screen.findByRole('region', { name: 'Clusters by provider' })
-    expect(
-      within(providers).getByRole('figure', { name: 'Clusters by provider: EKS 2, Other 1' }),
-    ).toBeInTheDocument()
+    const providers = await screen.findByRole('list', { name: 'Clusters by provider' })
+    const fleet = screen.getByRole('region', { name: 'Fleet' })
+    expect(within(providers).getByRole('link', { name: 'EKS 2' })).toHaveAttribute(
+      'href',
+      '/clusters?provider=aws',
+    )
+    // A provider this UI does not know still counts.
+    expect(within(providers).getByText('Other 1')).toBeInTheDocument()
+    expect(within(fleet).getByRole('link', { name: /Active\s*1/ })).toHaveAttribute(
+      'href',
+      '/clusters?status=active',
+    )
+    expect(within(fleet).queryByText(/could not be loaded/) !== null).toBe(note)
   })
 })

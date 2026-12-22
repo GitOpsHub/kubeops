@@ -101,22 +101,26 @@ applied before first paint. Status colours come in roles (`--ok-*`, `--warn-*`,
 fails on a raw colour outside the token sheet or a breakpoint other than 640,
 960, or 1280 px, and `styles/tokens.contrast.test.ts` holds text roles to
 4.5:1 and marks, control edges, the focus ring, and chart series to 3:1 in both
-themes. Inter and JetBrains Mono are bundled with `@fontsource-variable`, so no
+themes. IBM Plex Sans and JetBrains Mono are bundled with `@fontsource-variable`, so no
 font request leaves the app.
 
 **Components.** Shared primitives live in `frontend/src/components/ui/`
-(buttons, fields, dialogs and sheets, toasts, tabs, data tables, pagination,
-status badges and dots, empty, loading, and error states). Icons are re-exported
+(buttons, fields, dialogs and sheets, menus, toasts, tabs, segments, toolbars,
+data tables, pagination, and empty, loading, and error states). A status is
+always a mark and a word (`Status`), and each tone's mark has its own shape, so
+colour is never the only signal; `SyncLink` draws Argo CD's sync and health as
+one glyph. Icons are re-exported
 by semantic name from `components/icons.ts`; features never import
 `lucide-react` directly. Argo CD links use a neutral Git-reconcile glyph
 (`ArgoIcon`), not the Argo project's logo.
 
-**Charts.** The Overview's sparklines, donut, stacked bars, and time series are
-hand-built SVG in `components/charts/`, each with a hidden data table for
-screen readers and keyboard-reachable points. Series take the categorical
-tokens `--chart-1`…`--chart-6` in order; the palette is stepped separately for
-each theme and checked for colour-vision separation. Status meaning
-(succeeded, failed) always uses the status roles instead.
+**Charts.** The Overview's stacked bars, run bars, and time series are built
+by hand in `components/charts/`. A stacked bar's legend carries its values; the
+other two have a hidden data table for screen readers, and the time series'
+points can be reached from the keyboard. Series that only need telling apart
+take the categorical tokens `--chart-1`…`--chart-6`, which have a value for each
+theme. Failures always use the status roles, and settled states are drawn
+quietly so that trouble stands out.
 
 **Log viewer.** `features/log-viewer/` streams pod logs through the API in a
 virtualised list that keeps up to 10,000 lines. It follows the tail, pauses,
@@ -127,7 +131,7 @@ resource or full screen at `/applications/{id}/logs`, whose URL carries the
 target, resource, and container.
 
 **Application detail and the Argo CD console.** An application's page has
-tabs for Kubernetes resources (a tree graph with pan and zoom, or a list),
+tabs for Resources (a tree graph with pan and zoom, or a list),
 Sync (the current or last operation, phase by phase), Logs, Events, History
 (values revisions with diffs and rollback), Chart & values, and Timeline.
 Rollback and terminate appear only when the API reports
@@ -135,7 +139,7 @@ Rollback and terminate appear only when the API reports
 
 **Keyboard.** <kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>K</kbd> opens the command
 palette: go to any page, application, or cluster, switch theme, or sync
-sources. Tabs, toggle groups, and chart points move with the arrow keys; in
+sources. Tabs, segments, and chart points move with the arrow keys; in
 the log viewer <kbd>End</kbd> resumes following and <kbd>Home</kbd> jumps to the
 oldest line; the resource graph zooms with <kbd>+</kbd>, <kbd>-</kbd>, and
 <kbd>0</kbd> to fit.
@@ -143,8 +147,9 @@ oldest line; the resource graph zooms with <kbd>+</kbd>, <kbd>-</kbd>, and
 **Accessibility.** `src/a11y.test.tsx` runs axe on every route in both themes,
 the onboarding wizard's steps, and each detail tab. Motion is limited to
 opacity and transform, nothing animates on a poll refresh, and
-`prefers-reduced-motion` and forced colours are respected. On phones every
-control is at least 32 px tall and tables scroll inside their card.
+`prefers-reduced-motion` and forced colours are respected. On phones
+buttons and fields are 44 px tall, and the tables of clusters, sources, runs,
+and applications become lists.
 
 ## Vercel deployment
 
@@ -403,12 +408,14 @@ repository URLs, and Argo CD and GitHub error bodies are never passed through.
 Because the API has no authentication, values reads are redacted.
 `…/revisions/{sha}/values` only serves commits from the release values file's
 own recent history (anything else is `404`), and replaces secret-looking
-values with `<redacted>` before they leave the server: values under keys such
+values with `<redacted>` before they leave the server. Comments are dropped,
+since they are free text. Hidden values include those under keys such
 as `password`, `token`, `apiKey`, `secret`, `auth`, or `cert` (and everything
 nested below them), `env` entries whose `name` looks like a secret, URLs with
-embedded credentials, and embedded config files containing a secret-looking
-assignment. The response's `redactedKeys` lists their paths, and a file that is
-not valid YAML is withheld entirely (`redactedKeys: ["*"]`). Keep real secrets
+embedded credentials, command arguments such as `--token x`, and any text
+containing a secret-looking assignment. The response's `redactedKeys` lists their paths, and a file that cannot
+be processed safely (not valid YAML, self-referencing, nested too deeply, or too
+costly to check) is withheld entirely (`redactedKeys: ["*"]`). Keep real secrets
 out of values files regardless: the values repository itself is not redacted.
 
 Rollback is a GitOps revert: KubeOps commits the release-scoped

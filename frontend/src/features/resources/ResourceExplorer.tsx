@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { errorMessage } from '../../api/client'
 import {
   deleteResource,
@@ -7,20 +8,32 @@ import {
   type ResourceNode,
 } from '../../api/onboarding'
 import { Banner } from '../../components/ui/Banner'
+import { Button } from '../../components/ui/Button'
 import { EmptyState } from '../../components/ui/EmptyState'
+import { ErrorState } from '../../components/ui/ErrorState'
+import { LoadingState } from '../../components/ui/LoadingState'
 import { RefreshIndicator } from '../../components/ui/RefreshIndicator'
-import { SegmentedControl } from '../../components/ui/SegmentedControl'
-import { Skeleton } from '../../components/ui/Skeleton'
+import { Segments } from '../../components/ui/Segments'
 import { useToast } from '../../components/ui/toast-context'
-import { LogsSheet } from '../log-viewer/LogsSheet'
+import { useMediaQuery } from '../../hooks/useMediaQuery'
 import { usePolledResource } from '../../hooks/usePolledResource'
 import { useStoredPreference } from '../../hooks/useStoredPreference'
-import { buildResourceTree } from '../../lib/resource-tree'
+import { maxWidth } from '../../lib/breakpoints'
+import { plural } from '../../lib/format'
+import {
+  emptyResourceFilters,
+  filterResources,
+  matchesResourceSearch,
+} from '../../lib/resource-graph'
+import { resourceEventsHref } from '../application-detail/detail-links'
+import { LogsSheet } from '../log-viewer/LogsSheet'
 import { DeleteResourceDialog } from './DeleteResourceDialog'
 import { ResourceGraph } from './ResourceGraph'
 import { ResourceManifestModal } from './ResourceManifestModal'
-import { ResourceTable } from './ResourceTable'
+import type { ResourceActions } from './ResourceMenu'
 import { toRef } from './resource-ref'
+import { ResourceTable } from './ResourceTable'
+import { ResourceToolbar } from './ResourceToolbar'
 import './resources.css'
 
 const pollIntervalMs = 15_000
@@ -37,16 +50,20 @@ type Props = {
 
 /**
  * Owns everything the graph and the list share: loading and polling, the
- * selected resource, deletion, and the view toggle. The two views are purely
- * presentational so they cannot drift on behaviour.
+ * filters, the selected resource, deletion, and the view switch. The two views
+ * are purely presentational so they cannot drift on behaviour.
  */
 export function ResourceExplorer({ onboardingId, target, operationRunning = false }: Props) {
-  const [view, setView] = useStoredPreference<View>(viewStorageKey, 'graph')
+  // A tree five columns wide is a poor first look on a phone.
+  const isPhone = useMediaQuery(maxWidth('sm'))
+  const [view, setView] = useStoredPreference<View>(viewStorageKey, isPhone ? 'list' : 'graph')
+  const [filters, setFilters] = useState(emptyResourceFilters)
   const [selected, setSelected] = useState<ResourceNode | null>(null)
   const [pendingDelete, setPendingDelete] = useState<ResourceNode | null>(null)
   const [logNode, setLogNode] = useState<ResourceNode | null>(null)
   const [deleting, setDeleting] = useState(false)
   const toast = useToast()
+  const navigate = useNavigate()
 
   const load = useCallback(
     (signal: AbortSignal) => getTargetResources(onboardingId, target.id, signal),
@@ -54,6 +71,13 @@ export function ResourceExplorer({ onboardingId, target, operationRunning = fals
   )
   const resources = usePolledResource(load, { intervalMs: pollIntervalMs })
   const nodes = resources.data ?? []
+
+  const actions: ResourceActions = {
+    onManifest: setSelected,
+    onLogs: setLogNode,
+    onDelete: setPendingDelete,
+    onEvents: (node) => navigate(resourceEventsHref(onboardingId, target.id, node)),
+  }
 
   async function confirmDelete() {
     if (!pendingDelete) return
@@ -77,73 +101,96 @@ export function ResourceExplorer({ onboardingId, target, operationRunning = fals
     }
   }
 
-  // Ordering is depth-first in both views, so the DOM always reads owner first.
-  const ordered = buildResourceTree(nodes)
-
-  if (resources.loading) {
+  if (resources.loading) return <LoadingState label="Loading resources…" rows={8} />
+  if (resources.error && !resources.data) {
     return (
-      <div className="resource-loading" role="status">
-        <span className="sr-only">Loading resources…</span>
-        <Skeleton height={40} radius="var(--radius-md)" />
-        <Skeleton height={280} radius="var(--radius-lg)" />
-      </div>
+      <ErrorState
+        titleAs="h2"
+        title="Resources could not be loaded"
+        message={resources.error.message}
+        onRetry={() => void resources.reload()}
+      />
     )
   }
 
+  const end = (
+    <>
+      <Segments<View>
+        label="Resource view"
+        size="sm"
+        value={view}
+        onChange={setView}
+        options={[
+          { value: 'graph', label: 'Tree' },
+          { value: 'list', label: 'List' },
+        ]}
+      />
+      <RefreshIndicator
+        lastUpdated={resources.lastUpdated}
+        refreshing={resources.refreshing}
+        failed={Boolean(resources.error)}
+      />
+    </>
+  )
+
+  // The list drops what the search misses; only the tree has context to keep.
+  const rows = filterResources(nodes, filters).filter((node) =>
+    matchesResourceSearch(node, filters.search),
+  )
+  const namespaces = new Set(nodes.map((node) => node.namespace).filter(Boolean))
+  const where = namespaces.size === 1 ? ` in ${[...namespaces][0]}` : ''
+
   return (
     <div className="resource-explorer">
+      <h2 className="sr-only">Resources on {target.clusterName}</h2>
       {resources.error && (
         <Banner
           tone="error"
-          title="Resources could not be loaded"
+          title="Resources could not be refreshed"
           onRetry={() => void resources.reload()}
         >
           {resources.error.message}
         </Banner>
       )}
 
-      <div className="resource-toolbar">
-        <SegmentedControl<View>
-          label="Resource view"
-          size="sm"
-          value={view}
-          onChange={setView}
-          options={[
-            { value: 'graph', label: 'Tree' },
-            { value: 'list', label: 'List' },
-          ]}
+      {nodes.length === 0 ? (
+        <EmptyState
+          title="No resources reported"
+          description="Argo CD has not reported any objects for this application yet. Sync it to create them."
         />
-        <RefreshIndicator
-          lastUpdated={resources.lastUpdated}
-          refreshing={resources.refreshing}
-          failed={Boolean(resources.error)}
-        />
-      </div>
-
-      {ordered.length === 0 && !resources.error ? (
-        <div className="panel">
-          <EmptyState
-            title="No resources reported"
-            description="Argo CD has not observed any objects for this application yet. Deploy it to start a sync."
-          />
-        </div>
       ) : view === 'graph' ? (
         <ResourceGraph
           nodes={nodes}
+          filters={filters}
+          onFilters={setFilters}
           selectedUid={selected?.uid}
-          onSelect={setSelected}
-          onDelete={setPendingDelete}
-          onLogs={setLogNode}
+          actions={actions}
           label={`Resources on ${target.clusterName}`}
           operationRunning={operationRunning}
+          end={end}
         />
       ) : (
-        <ResourceTable
-          nodes={ordered}
-          onSelect={setSelected}
-          onDelete={setPendingDelete}
-          onLogs={setLogNode}
-        />
+        <>
+          <ResourceToolbar
+            nodes={nodes}
+            filters={filters}
+            onChange={setFilters}
+            summary={`${rows.length < nodes.length ? `${rows.length} of ` : ''}${plural(nodes.length, 'resource')}${where}`}
+            end={end}
+          />
+          {rows.length === 0 ? (
+            <EmptyState
+              compact
+              title="No resources match these filters"
+              description="Try another name, kind, or status."
+              action={
+                <Button onClick={() => setFilters(emptyResourceFilters)}>Clear filters</Button>
+              }
+            />
+          ) : (
+            <ResourceTable nodes={rows} actions={actions} />
+          )}
+        </>
       )}
 
       {selected && (

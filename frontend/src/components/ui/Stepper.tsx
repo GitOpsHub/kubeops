@@ -1,4 +1,5 @@
-import { CheckIcon } from '../icons'
+import { useMediaQuery } from '../../hooks/useMediaQuery'
+import { maxWidth } from '../../lib/breakpoints'
 import './Stepper.css'
 
 export type Step = {
@@ -16,12 +17,22 @@ type Props = {
   className?: string
 }
 
-/** Where a multi-step flow stands: done, current, and still to come. */
+/** Where a multi-step flow stands. A phone gets the one line that matters. */
 export function Stepper({ steps, current, onStepSelect, className = '' }: Props) {
   const currentIndex = Math.max(
     0,
     steps.findIndex((step) => step.id === current),
   )
+
+  const isPhone = useMediaQuery(maxWidth('sm'))
+
+  if (isPhone) {
+    return (
+      <p className={`stepper-compact ${className}`.trim()}>
+        Step {currentIndex + 1} of {steps.length}: <strong>{steps[currentIndex]?.label}</strong>
+      </p>
+    )
+  }
 
   return (
     <ol className={`stepper ${className}`.trim()} aria-label="Progress">
@@ -31,7 +42,7 @@ export function Stepper({ steps, current, onStepSelect, className = '' }: Props)
         const marker = (
           <>
             <span className="stepper-marker" aria-hidden="true">
-              {state === 'complete' ? <CheckIcon /> : index + 1}
+              {index + 1}
             </span>
             <span className="stepper-copy">
               <span className="stepper-label">{step.label}</span>

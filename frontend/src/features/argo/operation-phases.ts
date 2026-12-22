@@ -125,12 +125,24 @@ export function deriveOperationSteps(operation: ArgoOperation): PhaseStep[] {
   ]
 }
 
-/** 0–1, for a compact progress bar: the share of steps already behind it. */
-export function operationProgress(operation: ArgoOperation) {
-  const steps = deriveOperationSteps(operation)
-  const done = steps.filter((step) => step.state === 'complete' || step.state === 'skipped').length
-  const current = steps.some((step) => step.state === 'current') ? 0.5 : 0
-  return Math.min(1, (done + current) / steps.length)
+/**
+ * How many of the resources Argo CD has listed are finished. It lists a
+ * resource once it starts on it and never says how many are still to come, so
+ * a list that is all finished is no total and gives null.
+ */
+export function operationCount(operation: ArgoOperation) {
+  const total = operation.resources.length
+  const done = operation.resources.filter((resource) =>
+    resource.hookPhase ? !isInFlightPhase(resource.hookPhase) : Boolean(resource.status),
+  ).length
+  return done < total ? { done, total } : null
+}
+
+/** "Sync phase, 8 of 13 resources": where a running operation has got to. */
+export function operationProgressText(operation: ArgoOperation) {
+  const count = operationCount(operation)
+  const phase = currentPhaseLabel(operation)
+  return count ? `${phase}, ${count.done} of ${count.total} resources` : phase
 }
 
 /** The step a running operation is on, for one-line summaries. */

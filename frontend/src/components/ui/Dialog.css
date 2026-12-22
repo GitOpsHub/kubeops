@@ -1,13 +1,16 @@
+/* The grid track may shrink below its content: a panel holding a wide code
+   block must stay as wide as the screen, with the code scrolling inside it. */
 .dialog-backdrop {
   position: fixed;
   inset: 0;
   z-index: var(--z-overlay);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
   padding: var(--space-5);
   overflow-y: auto;
   background: var(--scrim);
-  animation: dialog-fade var(--dur-base) var(--ease-out);
+  animation: dialog-fade var(--dur-fast) var(--ease-out);
 }
 
 .dialog-backdrop--sheet {
@@ -16,19 +19,34 @@
   overflow: hidden;
 }
 
+.dialog-backdrop--drawer {
+  place-items: stretch start;
+  padding: 0;
+  overflow: hidden;
+}
+
 .dialog {
+  /* Its body pads its content, and scrolls in place of the page. */
+  --inset: 0px;
+  --sticky-top: 0px;
+
   position: relative;
   display: flex;
   flex-direction: column;
   width: 100%;
-  max-height: calc(100vh - 48px);
+  min-width: 0;
+  max-height: calc(100dvh - 48px);
   color: var(--text);
   background: var(--surface-raised);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-xl);
+  box-shadow: var(--shadow-lg);
   outline: none;
-  animation: dialog-rise var(--dur-base) var(--ease-out);
+  animation: dialog-rise var(--dur-fast) var(--ease-out);
+}
+
+.dialog > * {
+  min-width: 0;
 }
 
 .dialog--sm {
@@ -45,207 +63,29 @@
 
 .dialog--xl {
   max-width: 1180px;
-  height: min(820px, calc(100vh - 48px));
+  height: min(820px, calc(100dvh - 48px));
 }
 
 .dialog--sheet {
-  width: min(640px, 100vw);
   max-width: none;
-  height: 100vh;
+  height: 100dvh;
   max-height: none;
   border-width: 0 0 0 1px;
   border-radius: 0;
-  animation: dialog-slide var(--dur-slow) var(--ease-out);
-}
-
-/* Structural parts every dialog composes from. A form wrapping them keeps
-   the panel's column layout, so only the body scrolls. */
-.dialog-form {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-height: 0;
-}
-
-.dialog-header {
-  display: flex;
-  gap: var(--space-3);
-  align-items: flex-start;
-  justify-content: space-between;
-  padding: var(--space-5) var(--space-5) var(--space-3);
-}
-
-.dialog-header h2,
-.dialog-header h3 {
-  font-size: var(--text-lg);
-  overflow-wrap: anywhere;
-}
-
-.dialog-title-group {
-  display: grid;
-  flex: 1;
-  gap: var(--space-1);
-  min-width: 0;
-}
-
-.dialog-description {
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-}
-
-.dialog-header-icon {
-  display: grid;
-  flex: 0 0 auto;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  color: var(--tone-fg);
-  background: var(--tone-soft);
-  border-radius: var(--radius-md);
-}
-
-.dialog-header-icon svg {
-  width: 20px;
-  height: 20px;
-  stroke-width: 1.75;
-}
-
-.dialog-header--danger {
-  --tone-fg: var(--err-fg);
-  --tone-soft: var(--err-soft);
-}
-
-.dialog-header-actions {
-  display: flex;
-  flex: 0 0 auto;
-  gap: var(--space-1);
-  align-items: center;
-  margin: -4px -8px 0 0;
-}
-
-/* A typed confirmation turns red once it matches: the next click is real. */
-.confirm-input.is-armed {
-  border-color: var(--err-fg);
-}
-
-.dialog-body {
-  display: grid;
-  flex: 1;
-  gap: var(--space-4);
-  align-content: start;
-  min-height: 0;
-  padding: var(--space-2) var(--space-5) var(--space-5);
-  overflow-y: auto;
-  color: var(--text-muted);
-}
-
-.dialog-body strong {
-  color: var(--text);
-}
-
-.dialog-footer {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  align-items: center;
-  justify-content: flex-end;
-  padding: var(--space-3) var(--space-5);
-  background: var(--surface-sunken);
-  border-top: 1px solid var(--border);
-  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
-}
-
-.dialog--sheet .dialog-footer {
-  border-radius: 0;
-}
-
-.dialog-footer-note {
-  margin-right: auto;
-  color: var(--text-subtle);
-  font-size: var(--text-xs);
-}
-
-.dialog-close {
-  flex: 0 0 auto;
-  margin: -4px -8px 0 0;
-}
-
-.dialog-warning {
-  padding: var(--space-3);
-  color: var(--warn);
-  background: var(--warn-soft);
-  border-radius: var(--radius-md);
-  font-size: var(--text-sm);
-}
-
-@keyframes dialog-fade {
-  from {
-    opacity: 0;
-  }
-}
-
-@keyframes dialog-rise {
-  from {
-    opacity: 0;
-    transform: translateY(8px) scale(0.99);
-  }
-}
-
-@keyframes dialog-slide {
-  from {
-    transform: translateX(24px);
-    opacity: 0;
-  }
-}
-
-@media (max-width: 640px) {
-  .dialog-backdrop {
-    place-items: end stretch;
-    padding: 0;
-  }
-
-  .dialog {
-    max-width: none;
-    max-height: 92vh;
-    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-  }
-
-  .dialog--xl {
-    height: 92vh;
-  }
-
-  .dialog--sheet {
-    width: 100vw;
-    height: 100vh;
-    max-height: none;
-    border-radius: 0;
-  }
-}
-
-.dialog-backdrop--drawer {
-  place-items: stretch start;
-  padding: 0;
-  overflow: hidden;
+  animation: dialog-slide var(--dur-base) var(--ease-out);
 }
 
 .dialog--drawer {
   width: min(280px, 86vw);
   max-width: none;
-  height: 100vh;
+  height: 100dvh;
   max-height: none;
   border-width: 0 1px 0 0;
   border-radius: 0;
-  animation: dialog-slide-left var(--duration-slow) var(--ease-out);
+  animation: dialog-slide-left var(--dur-base) var(--ease-out);
 }
 
-@keyframes dialog-slide-left {
-  from {
-    transform: translateX(-24px);
-    opacity: 0;
-  }
-}
-
-/* Sheet widths. Declared after the base sheet rule so they win. */
+/* Sheet widths. */
 .sheet--sm {
   width: min(400px, 100vw);
 }
@@ -264,4 +104,153 @@
 
 .sheet--full {
   width: 100vw;
+}
+
+/* Structural parts every dialog composes from. A form wrapping them keeps
+   the panel's column layout, so only the body scrolls. */
+.dialog-form {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.dialog-header {
+  display: flex;
+  gap: var(--space-3);
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 20px var(--space-5) var(--space-3);
+}
+
+.dialog-header :is(h2, h3) {
+  font-size: var(--text-lg);
+  line-height: var(--leading-lg);
+  overflow-wrap: anywhere;
+}
+
+.dialog-title-group {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dialog-subtitle {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+}
+
+.dialog-description {
+  color: var(--text-muted);
+}
+
+.dialog-header-actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: var(--space-1);
+  align-items: center;
+  margin: -2px -8px 0 0;
+}
+
+.dialog-body {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  align-content: start;
+  min-height: 0;
+  padding: var(--space-1) var(--space-5) var(--space-5);
+  overflow-y: auto;
+}
+
+.dialog-footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: flex-end;
+  padding: var(--space-3) var(--space-5);
+  border-top: 1px solid var(--border);
+}
+
+.dialog-footer-note {
+  margin-right: auto;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.dialog-warning {
+  padding: var(--space-3);
+  color: var(--warn-fg);
+  background: var(--warn-soft);
+  border-radius: var(--radius-sm);
+}
+
+@keyframes dialog-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes dialog-rise {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+@keyframes dialog-slide {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+}
+
+@keyframes dialog-slide-left {
+  from {
+    transform: translateX(-24px);
+    opacity: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .dialog-backdrop--center {
+    place-items: end stretch;
+    padding: 0;
+  }
+
+  .dialog {
+    max-width: 100vw;
+  }
+
+  .dialog--center {
+    max-height: 92dvh;
+    border-width: 1px 0 0;
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  }
+
+  .dialog--xl.dialog--center {
+    height: 92dvh;
+  }
+
+  .dialog--sheet {
+    width: 100vw;
+    border: 0;
+  }
+
+  .dialog-header,
+  .dialog-body,
+  .dialog-footer {
+    padding-inline: var(--space-4);
+  }
+
+  .dialog-footer > .btn {
+    flex: 1 1 0;
+  }
+
+  .dialog-footer-note {
+    flex: 1 0 100%;
+  }
 }

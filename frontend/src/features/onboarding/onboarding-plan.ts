@@ -89,3 +89,120 @@ export function plannedResources(
 
   return items
 }
+
+/* Release plan ------------------------------------------------------------- */
+
+export type PlanNode = {
+  id: string
+  label: string
+  /** The name it will have; null until the answer it depends on is given. */
+  name: string | null
+  /** What a missing name is waiting for, e.g. "after you name it". */
+  waiting?: string
+  note?: string
+  href?: string
+  children?: PlanNode[]
+}
+
+export type PlanInput = {
+  /** The accepted name, or '' while it is missing or invalid. */
+  name: string
+  environment: string
+  region: string
+  clusters: { id: string; name: string; location: string }[]
+  valuesYaml: string
+  valuesRepositoryBaseUrl: string
+  valuesRevision: string
+}
+
+const afterName = 'after you name it'
+// Any valid name yields the same kinds; only the names depend on the real one.
+const sampleName = 'app'
+const sharedKinds = new Set(['GitHub Repository', 'GitHub Branch'])
+const releaseKinds = new Set([...sharedKinds, 'Argo CD Application'])
+
+/**
+ * The plan as a tree, in the order things come to be: the values repository,
+ * the Argo CD application that reads it, each cluster it deploys to, and what
+ * lands there. Its shape is known from the start; names fill in as the
+ * operator answers.
+ */
+export function releasePlan(input: PlanInput): PlanNode[] {
+  const { name, environment, region, clusters } = input
+  const resources =
+    plannedResources(
+      name || sampleName,
+      environment,
+      region,
+      input.valuesYaml,
+      input.valuesRepositoryBaseUrl,
+      input.valuesRevision,
+    ) ?? []
+  const nameOf = (kind: string) =>
+    (name && resources.find((resource) => resource.kind === kind)?.name) || null
+  const repository = nameOf('GitHub Repository')
+
+  const clusterNodes: PlanNode[] = clusters.length
+    ? clusters.map((cluster) => ({
+        id: `cluster-${cluster.id}`,
+        label: 'Cluster',
+        name: cluster.name,
+        note: cluster.location,
+      }))
+    : [{ id: 'cluster', label: 'Clusters', name: null, waiting: 'after you pick targets' }]
+
+  const workloads = resources
+    .filter((resource) => !releaseKinds.has(resource.kind))
+    .map((resource) => ({
+      id: resource.kind,
+      label: resource.kind,
+      name: name ? resource.name : null,
+    }))
+
+  return [
+    {
+      id: 'repository',
+      label: 'Values repository',
+      name: repository?.replace(/^https?:\/\/[^/]+\//, '') ?? null,
+      href: repository ?? undefined,
+      note: 'Reused if it exists',
+      // Named but absent means the server has not said where repositories live.
+      waiting: name ? 'Not reported' : afterName,
+      children: [
+        {
+          id: 'values',
+          label: input.valuesRevision ? `Values file on ${input.valuesRevision}` : 'Values file',
+          name: `${environment}/${region}/values.yaml`,
+        },
+        {
+          id: 'argo',
+          label: 'Argo CD application',
+          name: name ? `${name}-${environment}-${region}` : null,
+          waiting: afterName,
+          children: [
+            ...clusterNodes,
+            ...(workloads.length > 0
+              ? [
+                  {
+                    id: 'workloads',
+                    label: clusters.length > 1 ? 'On each cluster' : 'On the cluster',
+                    name: '',
+                    children: workloads,
+                  },
+                ]
+              : []),
+          ],
+        },
+      ],
+    },
+  ]
+}
+
+/**
+ * How many things onboarding creates. The repository and its branch are made
+ * once; everything else exists on every target.
+ */
+export function plannedCount(resources: PlannedResource[], clusterCount: number) {
+  const shared = resources.filter((resource) => sharedKinds.has(resource.kind)).length
+  return shared + (resources.length - shared) * Math.max(1, clusterCount)
+}

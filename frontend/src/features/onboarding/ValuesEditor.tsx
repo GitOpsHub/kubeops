@@ -1,6 +1,6 @@
 import { useMemo, useRef } from 'react'
-import { ErrorIcon, SuccessIcon } from '../../components/icons'
 import { Field, Textarea } from '../../components/ui/Field'
+import { StatusMark } from '../../components/ui/StatusMark'
 import { plural } from '../../lib/format'
 import { checkMapping } from './onboarding-wizard'
 
@@ -13,6 +13,8 @@ type Props = {
   /** A server or step error; the live YAML check is shown when there is none. */
   error?: string
   describedBy?: string
+  /** Said under an empty editor in place of "the chart defaults apply". */
+  emptyHint?: string
 }
 
 const minimumLines = 12
@@ -30,6 +32,7 @@ export function ValuesEditor({
   placeholder,
   error,
   describedBy,
+  emptyHint = 'Empty: the chart defaults apply unchanged.',
 }: Props) {
   const gutterRef = useRef<HTMLDivElement>(null)
   const check = useMemo(
@@ -47,14 +50,14 @@ export function ValuesEditor({
       error={shownError || undefined}
       hint={
         !shownError && (
-          <span className="values-status" data-tone={check ? 'ok' : 'idle'}>
+          <span className="values-status" data-tone={check ? 'ok' : undefined}>
             {check ? (
               <>
-                <SuccessIcon aria-hidden="true" />
-                Valid YAML mapping · {plural(check.keys ?? 0, 'top-level key')}
+                <StatusMark tone="ok" />
+                Valid YAML, {plural(check.keys ?? 0, 'top-level key')}
               </>
             ) : (
-              'Empty — the chart defaults apply unchanged.'
+              emptyHint
             )}
           </span>
         )
@@ -64,7 +67,7 @@ export function ValuesEditor({
         <div className="code-editor-gutter" ref={gutterRef} aria-hidden="true">
           {Array.from({ length: lineCount }, (_, index) => (
             <span key={index} className={errorLine === index + 1 ? 'is-error' : undefined}>
-              {errorLine === index + 1 ? <ErrorIcon /> : index + 1}
+              {errorLine === index + 1 ? <StatusMark tone="err" size={10} /> : index + 1}
             </span>
           ))}
         </div>

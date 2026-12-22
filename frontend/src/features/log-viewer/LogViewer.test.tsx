@@ -37,6 +37,17 @@ async function viewerWith(entries: PodLogEntry[], props: Partial<LogViewerProps>
   return { ...view, ...fetch, frames }
 }
 
+/** Opens the View menu and picks one of its items. */
+async function choose(
+  user: ReturnType<typeof userEvent.setup>,
+  role: 'menuitem' | 'menuitemradio' | 'menuitemcheckbox',
+  name: string,
+) {
+  await user.click(screen.getByRole('button', { name: 'View' }))
+  await user.click(await screen.findByRole(role, { name }))
+  await user.keyboard('{Escape}')
+}
+
 const line = (content: string, second = 0, podName = 'payments-api-abc'): PodLogEntry => ({
   timestamp: `2026-08-04T12:00:${String(second).padStart(2, '0')}Z`,
   podName,
@@ -122,6 +133,51 @@ describe('LogViewer', () => {
     expect(screen.getByText('2 at selected levels')).toBeInTheDocument()
   })
 
+  it('reads JSON lines as a message and its fields, and gives the source back', async () => {
+    const source = '{"level":"error","msg":"retry failed","attempt":3,"path":"/v1/pay now"}'
+    await viewerWith([line(source)])
+    const user = userEvent.setup()
+    const log = screen.getByRole('log')
+    expect(log).toHaveTextContent('Error retry failed attempt=3 path="/v1/pay now"')
+    expect(log).not.toHaveTextContent('"level"')
+
+    // The search finds what is on screen, fields included.
+    await user.type(screen.getByRole('searchbox', { name: 'Search logs' }), 'attempt=3')
+    expect(log.querySelector('mark')).toHaveTextContent('attempt=3')
+
+    await choose(user, 'menuitemcheckbox', 'Raw JSON')
+    expect(log).toHaveTextContent(source)
+    expect(screen.getByText('No matches')).toBeInTheDocument()
+
+    // Copying always takes the source, however it is shown.
+    await choose(user, 'menuitemcheckbox', 'Raw JSON')
+    await choose(user, 'menuitem', 'Copy visible lines')
+    expect(await navigator.clipboard.readText()).toContain(source)
+  })
+
+  it('says a level in words when the line does not', async () => {
+    await viewerWith([line('ERROR db down'), line('W0804 12:00:00.000000 slow disk', 1)])
+    const rows = [...screen.getByRole('log').querySelectorAll('.log-row')]
+    expect(rows[0].querySelector('.log-level-word')).toBeNull()
+    expect(rows[1].querySelector('.log-level-word')).toHaveTextContent('Warn')
+  })
+
+  it('holds lines back while paused and says how many', async () => {
+    const { streams, frames } = await viewerWith([line('one')])
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Pause stream' }))
+    await act(async () => {
+      streams[0].push(line('two', 1), line('three', 2))
+      await settle()
+    })
+    act(() => frames.run())
+    expect(document.querySelector('.log-status')).toHaveTextContent('Paused, 2 new lines held')
+    expect(screen.getByRole('log')).not.toHaveTextContent('two')
+    await user.click(screen.getByRole('button', { name: 'Resume stream' }))
+    act(() => frames.run())
+    expect(screen.getByRole('log')).toHaveTextContent(/one.*two.*three/)
+  })
+
   it('downloads the buffer as a .log file built in the browser', async () => {
     const createObjectURL = vi.fn((blob: Blob) => {
       void blob
@@ -136,7 +192,7 @@ describe('LogViewer', () => {
     })
 
     await viewerWith([line('server started'), line('GET /health 200', 1)])
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Download logs' }))
+    await choose(userEvent.setup(), 'menuitem', 'Download logs')
 
     expect(click).toHaveBeenCalledTimes(1)
     const blob = createObjectURL.mock.calls[0][0]
@@ -211,25 +267,23 @@ describe('LogViewer', () => {
     renderViewer({ resource: { kind: 'Deployment', name: 'payments-api' } })
     await act(settle)
     expect(screen.queryByRole('combobox', { name: 'Container' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Pod column' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    )
+    await userEvent.setup().click(screen.getByRole('button', { name: 'View' }))
+    expect(screen.getByRole('menuitemcheckbox', { name: 'Pod column' })).toBeChecked()
   })
 
   it('restarts with since, previous, and a server-side filter', async () => {
     const { requests } = await viewerWith([])
     const user = userEvent.setup()
 
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Since' }), 'Last 5 minutes')
+    await choose(user, 'menuitemradio', 'Last 5 minutes')
     await waitFor(() => expect(requests).toHaveLength(2))
     expect(requests[1].searchParams.get('sinceSeconds')).toBe('300')
 
-    await user.click(screen.getByRole('button', { name: 'Previous container' }))
+    await choose(user, 'menuitemcheckbox', 'Previous container')
     await waitFor(() => expect(requests).toHaveLength(3))
     expect(requests[2].searchParams.get('previous')).toBe('true')
 
-    await user.click(screen.getByRole('button', { name: 'Server filter' }))
+    await choose(user, 'menuitemcheckbox', 'Only stream lines matching the search')
     await user.type(screen.getByRole('searchbox', { name: 'Search logs' }), 'timeout')
     await waitFor(() => expect(requests).toHaveLength(4))
     expect(requests[3].searchParams.get('filter')).toBe('timeout')
@@ -246,7 +300,7 @@ describe('LogViewer', () => {
 
   it('clears the screen without stopping the stream', async () => {
     const { streams, frames } = await viewerWith([line('one'), line('two', 1)])
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Clear' }))
+    await choose(userEvent.setup(), 'menuitem', 'Clear')
     expect(screen.queryByRole('log')).not.toBeInTheDocument()
     expect(screen.getByText(/Showing the latest 0 lines/)).toBeInTheDocument()
 
@@ -257,6 +311,54 @@ describe('LogViewer', () => {
     act(() => frames.run())
     expect(screen.getByRole('log')).toHaveTextContent('three')
     expect(screen.getByRole('log')).not.toHaveTextContent('one')
+  })
+
+  describe('fullscreen', () => {
+    function stubFullscreen() {
+      let element: Element | null = null
+      const change = (next: Element | null) => {
+        element = next
+        document.dispatchEvent(new Event('fullscreenchange'))
+      }
+      const exit = vi.fn(async () => change(null))
+      Object.defineProperties(document, {
+        fullscreenEnabled: { configurable: true, value: true },
+        fullscreenElement: { configurable: true, get: () => element },
+        exitFullscreen: { configurable: true, value: exit },
+      })
+      Object.defineProperty(document.documentElement, 'requestFullscreen', {
+        configurable: true,
+        value: async () => change(document.documentElement),
+      })
+      return { exit, change }
+    }
+
+    afterEach(() => {
+      for (const key of ['fullscreenEnabled', 'fullscreenElement', 'exitFullscreen']) {
+        Reflect.deleteProperty(document, key)
+      }
+      Reflect.deleteProperty(document.documentElement, 'requestFullscreen')
+    })
+
+    it('ends when the viewer that started it goes away', async () => {
+      const { exit } = stubFullscreen()
+      const { unmount, container } = await viewerWith([line('one')])
+      await choose(userEvent.setup(), 'menuitem', 'Fullscreen')
+      expect(container.querySelector('.log-viewer')).toHaveClass('is-fullscreen')
+      expect(exit).not.toHaveBeenCalled()
+
+      unmount()
+      expect(exit).toHaveBeenCalledOnce()
+      expect(document.fullscreenElement).toBeNull()
+    })
+
+    it('is left alone when something else started it', async () => {
+      const { exit, change } = stubFullscreen()
+      change(document.body)
+      const { unmount } = await viewerWith([line('one')])
+      unmount()
+      expect(exit).not.toHaveBeenCalled()
+    })
   })
 
   it('virtualises long buffers', async () => {

@@ -11,6 +11,7 @@ import {
 import { useToast } from '../../components/ui/toast-context'
 import { usePolledResource } from '../../hooks/usePolledResource'
 import type { AppShellContext } from '../../lib/app-shell'
+import { plural } from '../../lib/format'
 import {
   endpointLinks,
   failedTargetReasons,
@@ -18,6 +19,7 @@ import {
   releaseScope,
   type ApplicationEndpoint,
 } from './application-detail'
+import { applicationTabHref, type DetailTab } from './detail-links'
 import type { DetailAction } from './DetailHeader'
 
 const pollIntervalMs = 5_000
@@ -90,34 +92,34 @@ export function useApplicationDetail(id: string) {
     const chosen = options.targetIds?.length
       ? record.targets.filter((target) => options.targetIds?.includes(target.id))
       : record.targets
-    const names = chosen.map((target) => target.clusterName).join(', ')
-    const everyTarget = chosen.length === record.targets.length
+    const where = chosen.length === 1 ? chosen[0].clusterName : plural(chosen.length, 'target')
     try {
       const next = await syncApplication(record.id, options)
       if (options.dryRun) {
         // A dry run changes nothing, so the record it returns is unchanged
         // and the outcome only shows up in each target's operation.
-        toast.info(`Dry run started on ${names}.`, {
+        toast.info(`Dry run started on ${where}`, {
           description: 'Its results appear in the Sync tab once Argo CD finishes.',
         })
         return true
       }
       replaceRelease(next)
-      const failures = failedTargetReasons(
-        next.targets.filter((target) => chosen.some((picked) => picked.id === target.id)),
+      const failed = next.targets.filter(
+        (target) => target.status === 'failed' && chosen.some((picked) => picked.id === target.id),
       )
-      if (failures) {
-        toast.error('Synchronization could not start for one or more deployment targets.', {
-          description: failures,
-        })
-      } else if (everyTarget) {
-        toast.success('Synchronization started for every deployment target.')
+      if (failed.length > 0) {
+        toast.error(
+          `Sync could not start on ${failed.length} of ${plural(chosen.length, 'target')}`,
+          {
+            description: failedTargetReasons(failed),
+          },
+        )
       } else {
-        toast.success(`Synchronization started for ${names}.`)
+        toast.success(`Sync started on ${where}`)
       }
-      return !failures
+      return failed.length === 0
     } catch (error) {
-      toast.error(errorMessage(error, 'Synchronization could not be started.'))
+      toast.error(errorMessage(error, 'Sync could not be started.'))
       return false
     } finally {
       setAction(null)
@@ -135,13 +137,11 @@ export function useApplicationDetail(id: string) {
       const failures = failedTargetReasons(next.targets)
       if (failures) {
         toast.error(
-          `The ${replicas}-pod value was committed, but synchronization failed for one or more clusters.`,
+          `The ${replicas}-pod value was committed, but the sync failed on one or more clusters.`,
           { description: failures },
         )
       } else {
-        toast.success(
-          `Scaling ${releaseScope(next)} to ${replicas} ${replicas === 1 ? 'pod' : 'pods'} through GitOps.`,
-        )
+        toast.success(`Scaling ${releaseScope(next)} to ${plural(replicas, 'pod')} through GitOps.`)
       }
       return true
     } catch (error) {
@@ -179,11 +179,15 @@ export function useApplicationDetail(id: string) {
     }
   }
 
-  function selectRelease(releaseId: string) {
+  /**
+   * Opens another release on the same tab, so the two can be compared. The
+   * cluster and the event scope belong to the old release and are left behind.
+   */
+  function selectRelease(releaseId: string, tab: DetailTab) {
     setConfirmingOffboard(false)
     setOffboardError('')
     setScaling(false)
-    navigate(`/applications/${releaseId}`, { replace: true })
+    navigate(applicationTabHref(releaseId, tab), { replace: true })
   }
 
   return {

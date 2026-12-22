@@ -24,22 +24,20 @@ afterEach(() => {
 describe('application detail page', () => {
   it('identifies the release by where it runs and orders its actions', async () => {
     mockAPI({ applications: [buildApplication()] })
-    const { container } = renderApp('/applications/onboarding-1')
+    renderApp('/applications/onboarding-1')
 
-    const heading = await screen.findByRole('heading', { level: 1, name: 'payments-api' })
-    // The mark is the first target's provider (EKS here), not a fixed logo.
-    expect(container.querySelector('.detail-mark .target-logo')).not.toBeNull()
-    expect(screen.getByTitle('Kubernetes namespace')).toHaveTextContent('ns/payments')
-    expect(screen.getByTitle('Region')).toHaveTextContent('us-east-1')
-    expect(heading).toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'payments-api' }),
+    ).toBeInTheDocument()
+    expect(screen.getByText('prod us-east-1')).toBeInTheDocument()
+    expect(screen.getByLabelText('Application sync: Out of Sync')).toBeInTheDocument()
 
     const actions = screen.getByRole('group', { name: 'Application actions' })
     const order = [
-      within(actions).getByLabelText('Application sync: Out of Sync'),
-      within(actions).getByRole('button', { name: 'Manifest' }),
-      within(actions).getByRole('button', { name: 'Deploy' }),
+      within(actions).getByRole('button', { name: 'Manifests' }),
       within(actions).getByRole('button', { name: 'Scale' }),
       within(actions).getByRole('button', { name: 'More application actions' }),
+      within(actions).getByRole('button', { name: 'Sync 1 target' }),
     ]
     for (let index = 1; index < order.length; index++) {
       expect(
@@ -77,9 +75,9 @@ describe('application detail page', () => {
     const user = userEvent.setup()
     renderApp('/applications/onboarding-1')
 
-    await user.click(await screen.findByRole('button', { name: 'Deploy' }))
+    await user.click(await screen.findByRole('button', { name: 'Sync 1 target' }))
     const dialog = await screen.findByRole('dialog')
-    await user.click(within(dialog).getByRole('button', { name: 'Start sync' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Sync 1 target' }))
     expect(
       await screen.findByText(`${buildTarget().clusterName}: Argo CD could not be reached`),
     ).toBeInTheDocument()
@@ -105,7 +103,7 @@ describe('application detail page', () => {
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('database is unavailable')
   })
 
-  it('links each target card to its logs and keeps the Argo CD link', async () => {
+  it('links each target row to its logs and keeps the Argo CD link', async () => {
     mockAPI({
       applications: [
         buildApplication({
@@ -118,7 +116,7 @@ describe('application detail page', () => {
     })
     renderApp('/applications/onboarding-1')
 
-    const eu = await screen.findByRole('article', { name: 'Deployment target prod-eu' })
+    const eu = await screen.findByRole('group', { name: 'Deployment target prod-eu' })
     expect(within(eu).getByRole('link', { name: 'Logs for prod-eu' })).toHaveAttribute(
       'href',
       '/applications/onboarding-1/logs?target=target-2',
@@ -143,7 +141,7 @@ describe('application detail page', () => {
 
     const tabs = await screen.findAllByRole('tab')
     expect(tabs.map((tab) => tab.textContent)).toEqual([
-      'Kubernetes resources',
+      'Resources',
       'Sync',
       'Logs',
       'Events',
@@ -152,11 +150,8 @@ describe('application detail page', () => {
       'Timeline',
     ])
     expect(screen.getByRole('tab', { name: 'Logs' })).toHaveAttribute('aria-selected', 'true')
-    const clusters = screen.getByRole('group', { name: 'Choose a cluster' })
-    expect(within(clusters).getByRole('button', { name: /prod-eu/ })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    )
+    const clusters = screen.getByRole('radiogroup', { name: 'Choose a cluster' })
+    expect(within(clusters).getByRole('radio', { name: /prod-eu/ })).toBeChecked()
     // The main Deployment streams by default.
     const logs = await screen.findByLabelText('Live logs for payments-api')
     expect(logs).toHaveTextContent('server started on :8080')
@@ -168,14 +163,43 @@ describe('application detail page', () => {
     // The cluster choice survives a tab change.
     await user.click(screen.getByRole('tab', { name: 'Sync' }))
     expect(await screen.findByText('No sync has run on prod-eu yet')).toBeInTheDocument()
-    expect(
-      within(screen.getByRole('group', { name: 'Choose a cluster' })).getByRole('button', {
-        name: /prod-eu/,
-      }),
-    ).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('radio', { name: /prod-eu/ })).toBeChecked()
   })
 
-  it('opens the Sync tab from the operation strip', async () => {
+  it('keeps the tab but not the old cluster or event scope when the release changes', async () => {
+    mockAPI({
+      applications: [
+        buildApplication(),
+        buildApplication({
+          id: 'onboarding-2',
+          environment: 'dev',
+          targets: [buildTarget({ id: 'target-9', clusterName: 'dev-us-east' })],
+        }),
+      ],
+    })
+    renderApp('/applications/onboarding-1?tab=events&target=target-1&uid=uid-pod')
+    const user = userEvent.setup()
+
+    expect(await screen.findByText(/Showing events for/)).toBeInTheDocument()
+    await user.click(screen.getByRole('radio', { name: 'View dev-us-east-1 release' }))
+    expect(
+      await screen.findByRole('group', { name: 'Deployment target dev-us-east' }),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Events' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.queryByText(/Showing events for/)).not.toBeInTheDocument()
+  })
+
+  it('leaves the way back from a missing application to one button', async () => {
+    mockAPI({ applications: [] })
+    renderApp('/applications/nope')
+    await screen.findByRole('heading', { level: 1, name: 'Application not found' })
+    const main = within(screen.getByRole('main'))
+    expect(main.getAllByRole('link').map((link) => link.textContent)).toEqual([
+      'Back to applications',
+    ])
+  })
+
+  it('opens the Sync tab from the running sync in the header', async () => {
     const target = buildTarget()
     mockAPI({
       applications: [buildApplication({ targets: [target] })],
@@ -186,13 +210,11 @@ describe('application detail page', () => {
     renderApp('/applications/onboarding-1?tab=chart')
     const user = userEvent.setup()
 
-    const strip = await screen.findByRole('region', { name: 'Sync in progress' })
-    expect(strip).toHaveTextContent(/Syncing prod-us-east·Queued phase·\d+:\d\d/)
-    await user.click(within(strip).getByRole('button'))
+    const running = await screen.findByRole('button', { name: /^Syncing prod-us-east/ })
+    expect(running).toHaveTextContent(/Syncing prod-us-east\s*\d+:\d\d/)
+    await user.click(running)
     expect(screen.getByRole('tab', { name: 'Sync' })).toHaveAttribute('aria-selected', 'true')
-    expect(
-      await screen.findByRole('heading', { name: 'Sync operation on prod-us-east' }),
-    ).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Sync on prod-us-east' })).toBeInTheDocument()
   })
 
   it('flows the resource graph edges only while the selected cluster syncs', async () => {
@@ -213,19 +235,86 @@ describe('application detail page', () => {
         'target-1': buildArgoStatus(running, { operation: buildOperation({ phase: 'Running' }) }),
       },
     })
-    const { container } = renderApp('/applications/onboarding-1')
+    const { container } = renderApp('/applications/onboarding-1?target=target-1')
     const user = userEvent.setup()
 
-    await screen.findByRole('region', { name: 'Sync in progress' })
+    await screen.findByRole('button', { name: /^Syncing prod-us-east/ })
     await waitFor(() => expect(container.querySelector('.graph-edges.is-flowing')).not.toBeNull())
 
-    await user.click(
-      within(screen.getByRole('group', { name: 'Choose a cluster' })).getByRole('button', {
-        name: /prod-eu/,
-      }),
-    )
+    await user.click(screen.getByRole('radio', { name: /prod-eu/ }))
     await waitFor(() => expect(container.querySelector('.graph-edges')).not.toBeNull())
     expect(container.querySelector('.graph-edges.is-flowing')).toBeNull()
+  })
+
+  it('opens on the cluster in trouble and stays on it when another gets worse', async () => {
+    const east = buildTarget({ id: 'target-1', clusterName: 'prod-us-east', status: 'healthy' })
+    const eu = buildTarget({ id: 'target-2', clusterName: 'prod-eu', region: 'eu-west-1' })
+    const healthy = { syncStatus: 'Synced', healthStatus: 'Healthy', status: 'healthy' as const }
+    const broken = { healthStatus: 'Degraded', status: 'failed' as const }
+    const { state } = mockAPI({
+      applications: [
+        buildApplication({
+          targets: [
+            { ...east, ...healthy },
+            { ...eu, ...broken },
+          ],
+        }),
+      ],
+    })
+    renderApp('/applications/onboarding-1')
+    expect(await screen.findByRole('radio', { name: /prod-eu/ })).toBeChecked()
+
+    state.applications = [
+      buildApplication({
+        targets: [
+          { ...east, ...broken },
+          { ...eu, ...healthy },
+        ],
+      }),
+    ]
+    await waitFor(
+      () =>
+        expect(
+          within(screen.getByRole('group', { name: 'Deployment target prod-us-east' })).getByRole(
+            'img',
+            { name: /degraded/i },
+          ),
+        ).toBeInTheDocument(),
+      { timeout: 12_000 },
+    )
+    expect(screen.getByRole('radio', { name: /prod-eu/ })).toBeChecked()
+  }, 15_000)
+
+  it('lists the first six clusters and the rest on request', async () => {
+    mockAPI({
+      applications: [
+        buildApplication({
+          targets: Array.from({ length: 8 }, (_, index) =>
+            buildTarget({ id: `target-${index}`, clusterName: `cluster-${index}` }),
+          ),
+        }),
+      ],
+    })
+    renderApp('/applications/onboarding-1')
+    const more = await screen.findByRole('button', { name: 'Show 2 more' })
+    expect(screen.getAllByRole('radio', { name: /cluster-/ })).toHaveLength(6)
+    await userEvent.setup().click(more)
+    expect(screen.getAllByRole('radio', { name: /cluster-/ })).toHaveLength(8)
+  })
+
+  it('has a heading and says what failed when the application cannot be loaded', async () => {
+    const { fetchMock } = mockAPI({ applications: [buildApplication()] })
+    const fallback = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (request, init) =>
+      String(request).endsWith('/application-onboardings/onboarding-1')
+        ? Response.json({ error: 'database is unavailable' }, { status: 503 })
+        : fallback(request, init),
+    )
+    renderApp('/applications/onboarding-1')
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Application could not be loaded' }),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('database is unavailable')
   })
 
   it('merges audit, commits, deploys, and warnings into the timeline', async () => {
@@ -295,11 +384,11 @@ describe('application detail page', () => {
 
     expect(await screen.findByText('Values rolled back to aaa1111')).toBeInTheDocument()
     expect(screen.getByText('Sync requested')).toBeInTheDocument()
-    expect(screen.getByText('prod-us-east · no prune')).toBeInTheDocument()
+    expect(screen.getByText('prod-us-east, no prune')).toBeInTheDocument()
     expect(screen.getAllByText('via KubeOps')).toHaveLength(2)
     expect(screen.getByText('Roll back prod/us-east-1 values to aaa1111')).toBeInTheDocument()
     expect(screen.getByText('Deployed to prod-us-east')).toBeInTheDocument()
-    expect(screen.getByText('values ddd4444 · chart 1.2.3')).toBeInTheDocument()
+    expect(screen.getByText('values ddd4444, chart 1.2.3')).toBeInTheDocument()
     expect(screen.getByText('SyncError on prod-us-east')).toBeInTheDocument()
     // Normal events stay in the Events tab; the timeline carries warnings.
     expect(screen.queryByText(/ResourceUpdated/)).not.toBeInTheDocument()
@@ -334,14 +423,13 @@ describe('application detail page', () => {
     })
     const { container } = renderApp('/applications/onboarding-1')
     const user = userEvent.setup()
-    await screen.findByRole('region', { name: 'Sync in progress' })
+    await screen.findByRole('button', { name: /^Syncing prod-us-east/ })
 
     const ready: Record<string, () => Promise<unknown>> = {
-      'Kubernetes resources': () =>
-        screen.findByRole('button', { name: 'Actions for Deployment payments-api' }),
-      Sync: () => screen.findByRole('heading', { name: 'Sync operation on prod-us-east' }),
+      Resources: () => screen.findByRole('button', { name: 'Actions for Deployment payments-api' }),
+      Sync: () => screen.findByRole('heading', { name: 'Sync on prod-us-east' }),
       Logs: () => screen.findByText('GET /health 200'),
-      Events: () => screen.findByRole('region', { name: 'Pod payments-api-abc' }),
+      'Events 1': () => screen.findByRole('region', { name: 'Pod payments-api-abc' }),
       History: () => screen.findByRole('list', { name: 'Values revisions' }),
       'Chart & values': () => screen.findByText('global-app 1.2.3'),
       Timeline: () => screen.findByText('Onboarded'),

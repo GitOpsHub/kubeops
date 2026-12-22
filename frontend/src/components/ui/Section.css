@@ -1,0 +1,57 @@
+.section {
+  min-width: 0;
+  border-top: 1px solid var(--border);
+}
+
+.section-header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-4);
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  padding: 6px var(--inset);
+}
+
+.section-heading {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-2);
+  align-items: baseline;
+  min-width: 0;
+}
+
+.section-meta {
+  color: var(--text-subtle);
+  font-size: var(--text-2xs);
+  line-height: var(--leading-2xs);
+}
+
+.section-actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: var(--space-2);
+  align-items: center;
+  font-size: var(--text-xs);
+}
+
+/* A ghost button has no visible edge, so its padding would leave the label
+   floating short of the shared right edge. */
+.section-actions > .btn--ghost:last-child {
+  margin-right: calc(var(--space-3) * -1);
+}
+
+.section-body {
+  min-width: 0;
+  padding: 0 var(--inset) var(--space-5);
+}
+
+.section--flush > .section-body {
+  padding: 0;
+}
+
+/* The body has already padded its content, so a primitive inside that pads by
+   the page's edge must not add it again. */
+.section:not(.section--flush) > .section-body > * {
+  --inset: 0px;
+}

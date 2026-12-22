@@ -8,7 +8,7 @@ type Props = {
   title: ReactNode
   kicker?: ReactNode
   description?: ReactNode
-  /** A mark beside the title, e.g. the resource's logo. */
+  /** No longer drawn. */
   icon?: ReactNode
   /** Controls beside the close button. */
   actions?: ReactNode
@@ -32,7 +32,6 @@ export function Sheet({
   title,
   kicker,
   description,
-  icon,
   actions,
   size = 'md',
   closeLabel = 'Close',
@@ -54,7 +53,6 @@ export function Sheet({
           title={title}
           kicker={kicker}
           description={description}
-          icon={icon}
           actions={actions}
           closeLabel={closeLabel}
         />

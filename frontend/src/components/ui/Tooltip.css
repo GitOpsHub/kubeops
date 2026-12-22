@@ -6,14 +6,16 @@
 .tooltip {
   position: absolute;
   z-index: var(--z-popover);
+  width: max-content;
+  max-width: min(320px, calc(100vw - 16px));
   padding: 4px var(--space-2);
   color: var(--text-inverse);
-  background: var(--text);
-  border-radius: var(--radius-xs);
+  background: var(--surface-inverse);
+  border-radius: var(--radius-sm);
   box-shadow: var(--shadow-md);
   font-size: var(--text-2xs);
-  font-weight: 500;
-  white-space: nowrap;
+  line-height: var(--leading-2xs);
+  text-align: left;
   pointer-events: none;
 }
 
@@ -37,18 +39,19 @@
 .tooltip-anchor--top > .tooltip {
   bottom: calc(100% + 6px);
   left: 50%;
-  transform: translateX(-50%);
+  transform: translateX(calc(-50% + var(--tip-shift, 0px)));
 }
 
 .tooltip-anchor--top-end > .tooltip {
   right: 0;
   bottom: calc(100% + 6px);
+  transform: translateX(var(--tip-shift, 0px));
 }
 
 .tooltip-anchor--bottom > .tooltip {
   top: calc(100% + 6px);
   left: 50%;
-  transform: translateX(-50%);
+  transform: translateX(calc(-50% + var(--tip-shift, 0px)));
 }
 
 .tooltip-anchor--right > .tooltip {

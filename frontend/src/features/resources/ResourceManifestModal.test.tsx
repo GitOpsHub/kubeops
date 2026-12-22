@@ -44,8 +44,8 @@ describe('resource manifest modal', () => {
     const yaml = await within(modal).findByLabelText('YAML for payments-api')
     expect(yaml).toHaveTextContent('kind: Deployment')
     expect(yaml.querySelectorAll('.code-ln')[0]).toHaveAttribute('aria-hidden', 'true')
-    expect(within(modal).getByText('YAML · 4 lines')).toBeInTheDocument()
-    expect(within(modal).getByText('Out of Sync')).toBeInTheDocument()
+    expect(within(modal).getByText(/^YAML.*4 lines$/)).toBeInTheDocument()
+    expect(within(modal).getByText(/^out of sync$/i)).toBeInTheDocument()
     expect(within(modal).getAllByRole('button', { name: 'Close' })).toHaveLength(1)
     expect(within(modal).getByRole('button', { name: 'Delete resource' })).toBeInTheDocument()
     expect(within(modal).getByRole('button', { name: 'Copy YAML' })).toBeInTheDocument()
@@ -70,42 +70,70 @@ describe('resource manifest modal', () => {
 })
 
 describe('resource table', () => {
-  it('uses canonical labels and offers Info, Logs, and Delete per row', async () => {
-    const onSelect = vi.fn()
-    const user = userEvent.setup()
-    render(
-      <ResourceTable
-        nodes={[
-          buildResource({ uid: 'dep', syncStatus: 'OutOfSync' }),
-          buildResource({
-            uid: 'cm',
-            group: '',
-            kind: 'ConfigMap',
-            name: 'payments-config',
-            syncStatus: '',
-          }),
-        ]}
-        onSelect={onSelect}
-        onDelete={vi.fn()}
-        onLogs={vi.fn()}
-      />,
-    )
+  const actions = () => ({
+    onManifest: vi.fn(),
+    onLogs: vi.fn(),
+    onEvents: vi.fn(),
+    onDelete: vi.fn(),
+  })
+  const nodes = [
+    buildResource({ uid: 'cm', group: '', kind: 'ConfigMap', name: 'config', syncStatus: '' }),
+    buildResource({ uid: 'dep', syncStatus: 'OutOfSync' }),
+    buildResource({
+      uid: 'pod',
+      group: '',
+      kind: 'Pod',
+      name: 'crashing',
+      syncStatus: '',
+      healthStatus: 'Degraded',
+      info: [{ name: 'Status Reason', value: 'CrashLoopBackOff' }],
+    }),
+  ]
+  const rowNames = () => screen.getAllByRole('rowheader').map((cell) => cell.textContent)
 
-    const row = screen
-      .getByRole('button', { name: 'Info for Deployment payments-api' })
-      .closest('tr')!
-    expect(within(row).getByText('Out of Sync')).toBeInTheDocument()
-    expect(within(row).getByRole('button', { name: 'Logs for Deployment payments-api' }))
-    expect(within(row).getByRole('button', { name: 'Delete Deployment payments-api' }))
+  it('opens the manifest from the name and offers the rest per row', async () => {
+    const handlers = actions()
+    const user = userEvent.setup()
+    render(<ResourceTable nodes={nodes} actions={handlers} />)
+
+    const name = screen.getByRole('button', { name: 'Deployment payments-api' })
+    const row = name.closest('tr')!
+    expect(within(row).getByText(/^out of sync$/i)).toBeInTheDocument()
+    await user.click(name)
+    expect(handlers.onManifest).toHaveBeenCalledTimes(1)
+    expect(handlers.onManifest).toHaveBeenCalledWith(expect.objectContaining({ uid: 'dep' }))
+
+    await user.click(within(row).getByRole('button', { name: 'Logs for Deployment payments-api' }))
+    expect(handlers.onLogs).toHaveBeenCalledWith(expect.objectContaining({ uid: 'dep' }))
+    await user.click(
+      within(row).getByRole('button', { name: 'Actions for Deployment payments-api' }),
+    )
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }))
+    expect(handlers.onDelete).toHaveBeenCalledWith(expect.objectContaining({ uid: 'dep' }))
+    // Neither the button nor the menu also opened the row's manifest.
+    expect(handlers.onManifest).toHaveBeenCalledTimes(1)
     // A ConfigMap has no logs.
     expect(
-      screen.queryByRole('button', { name: 'Logs for ConfigMap payments-config' }),
+      screen.queryByRole('button', { name: 'Logs for ConfigMap config' }),
     ).not.toBeInTheDocument()
+  })
 
-    await user.click(screen.getByRole('button', { name: 'Info for Deployment payments-api' }))
-    expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ uid: 'dep' }))
-    expect(screen.getByText('2 resources')).toBeInTheDocument()
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Kind' }), 'ConfigMap')
-    expect(screen.getByText('1 of 2 resources')).toBeInTheDocument()
+  it('opens with trouble first and sorts by the column that is asked for', async () => {
+    render(<ResourceTable nodes={nodes} actions={actions()} />)
+    expect(rowNames()).toEqual(['crashingCrashLoopBackOff', 'payments-api', 'config'])
+    await userEvent.setup().click(screen.getByRole('button', { name: /^Name/ }))
+    expect(rowNames()).toEqual(['config', 'crashingCrashLoopBackOff', 'payments-api'])
+  })
+
+  it('has a namespace column only when there is more than one', () => {
+    const { rerender } = render(<ResourceTable nodes={nodes} actions={actions()} />)
+    expect(screen.queryByRole('columnheader', { name: /Namespace/ })).not.toBeInTheDocument()
+    rerender(
+      <ResourceTable
+        nodes={[...nodes, buildResource({ uid: 'x', namespace: 'elsewhere' })]}
+        actions={actions()}
+      />,
+    )
+    expect(screen.getByRole('columnheader', { name: /Namespace/ })).toBeInTheDocument()
   })
 })

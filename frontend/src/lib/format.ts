@@ -47,3 +47,44 @@ export function plural(count: number, singular: string, pluralForm = `${singular
 export function isOlderThan(value: string | null | undefined, maxAgeMs: number, now = Date.now()) {
   return !value || now - new Date(value).getTime() > maxAgeMs
 }
+
+/** "14:02", for a moment that is almost always today. */
+export function clockTime(at: number | string | Date) {
+  return new Date(at).toLocaleTimeString(undefined, {
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  })
+}
+
+/**
+ * Shortens a name from the middle. Generated names differ at the end — a
+ * ReplicaSet hash, a Pod's random suffix — so an end ellipsis would hide the
+ * one part that tells siblings apart.
+ */
+export function middleTruncate(text: string, max: number) {
+  if (text.length <= max) return text
+  const tail = Math.ceil((max - 1) * 0.6)
+  return `${text.slice(0, max - 1 - tail)}…${text.slice(-tail)}`
+}
+
+/**
+ * The part of an image reference that says which build is running: its tag, or
+ * the first 7 characters of its digest when it has no tag. Empty when it has
+ * neither, so the caller can say so rather than print a guessed "latest".
+ */
+export function imageTag(image: string | null | undefined) {
+  const [reference, digest = ''] = (image ?? '').trim().split('@')
+  // A colon before the last slash is a registry port, not a tag.
+  const name = reference.slice(reference.lastIndexOf('/') + 1)
+  const colon = name.indexOf(':')
+  if (colon !== -1 && colon < name.length - 1) return name.slice(colon + 1)
+  return digest.slice(digest.indexOf(':') + 1).slice(0, 7)
+}
+
+/** Splits "1.33.5-gke.1162000" so the minor version can lead and the build recede. */
+export function versionParts(version: string | null | undefined) {
+  const value = (version ?? '').trim()
+  const short = /^v?\d+\.\d+/.exec(value)?.[0] ?? value
+  return { short, rest: value.slice(short.length) }
+}

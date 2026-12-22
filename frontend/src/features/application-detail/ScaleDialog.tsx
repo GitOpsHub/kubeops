@@ -4,7 +4,6 @@ import { Button } from '../../components/ui/Button'
 import { Dialog, DialogDescription } from '../../components/ui/Dialog'
 import { DialogBody, DialogFooter, DialogHeader } from '../../components/ui/DialogParts'
 import { Field, TextInput } from '../../components/ui/Field'
-import { releaseScope } from './application-detail'
 
 type Props = {
   record: ApplicationOnboarding
@@ -45,16 +44,18 @@ export function ScaleDialog({
       dismissible={!submitting}
     >
       <form onSubmit={submit} className="dialog-form" noValidate>
-        <DialogHeader kicker="GitOps scaling" title={`Scale ${record.name} pods`} />
+        <DialogHeader
+          kicker={`${record.environment}, ${record.region}`}
+          title={`Scale ${record.name} pods`}
+        />
         <DialogBody>
           <DialogDescription asChild>
             <p>
-              Set the replica count for <strong>{releaseScope(record)}</strong>. The value is
-              committed to GitHub and synchronized to{' '}
+              The count is committed to GitHub and synced to{' '}
               {record.targets.length === 1
                 ? record.targets[0].clusterName
                 : `${record.targets.length} clusters`}
-              .
+              . Each cluster runs that many pods.
             </p>
           </DialogDescription>
           <Field label="Number of pods" hint="A whole number from 1 to 1000." error={error}>

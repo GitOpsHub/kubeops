@@ -3,14 +3,12 @@ import { Link } from 'react-router-dom'
 import { resourceEventsHref } from '../application-detail/detail-links'
 import { errorMessage, isAbortError } from '../../api/client'
 import { getResourceManifest, type ResourceNode } from '../../api/onboarding'
-import { resourceSyncLabel } from '../../lib/resource-graph'
-import { KubernetesResourceIcon } from '../../components/KubernetesResourceIcon'
-import { StatusBadge, Tag } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
-import { ChevronRightIcon, DeleteIcon } from '../../components/icons'
 import { Dialog, DialogClose } from '../../components/ui/Dialog'
 import { DialogFooter, DialogHeader } from '../../components/ui/DialogParts'
-import { Skeleton } from '../../components/ui/Skeleton'
+import { ErrorState } from '../../components/ui/ErrorState'
+import { LoadingState } from '../../components/ui/LoadingState'
+import { Status } from '../../components/ui/Status'
 import { formatResourceManifest } from '../../lib/resource-manifest'
 import { ManifestCode } from '../../components/ManifestCode'
 import { toRef } from './resource-ref'
@@ -33,6 +31,7 @@ export function ResourceManifestModal({ node, onboardingId, targetId, onClose, o
   const [manifest, setManifest] = useState('')
   const [manifestError, setManifestError] = useState('')
   const [loading, setLoading] = useState(true)
+  const apiVersion = node.group ? `${node.group}/${node.version}` : node.version
   // The application page's Events tab reads these, so the link lands on this
   // object's events, on this target, without the operator re-finding it.
   const eventsHref = resourceEventsHref(onboardingId, targetId, {
@@ -70,57 +69,40 @@ export function ResourceManifestModal({ node, onboardingId, targetId, onClose, o
       describedBy={false}
     >
       <DialogHeader
-        className="resource-modal-header"
-        icon={<KubernetesResourceIcon kind={node.kind} />}
-        kicker={`${node.kind} YAML`}
+        kicker={
+          <>
+            {node.kind}, <span className="mono">{apiVersion}</span>,{' '}
+            {node.namespace ? `in ${node.namespace}` : 'cluster-wide'}
+          </>
+        }
         title={node.name}
-        titleClassName="mono truncate"
         titleTooltip={node.name}
         closeLabel="Close YAML"
       />
 
       <div className="resource-modal-meta">
-        <Tag mono>{node.group ? `${node.group}/${node.version}` : node.version}</Tag>
-        <Tag mono>{node.namespace || 'cluster-scoped'}</Tag>
         {node.healthStatus && node.healthStatus !== 'Unknown' && (
-          <StatusBadge domain="health" status={node.healthStatus} />
+          <Status domain="health" status={node.healthStatus} />
         )}
-        {node.syncStatus && (
-          <StatusBadge domain="sync" status={node.syncStatus} label={resourceSyncLabel(node)} />
-        )}
-        <Link className="link-button resource-modal-events" to={eventsHref} onClick={onClose}>
+        {node.syncStatus && <Status domain="sync" status={node.syncStatus} />}
+        <Link to={eventsHref} onClick={onClose}>
           View events
-          <ChevronRightIcon aria-hidden="true" />
         </Link>
       </div>
 
       <div className="resource-modal-body">
         {loading ? (
-          <div className="code-pane-state" role="status">
-            <span className="sr-only">Loading live YAML…</span>
-            <Skeleton height={12} width="40%" />
-            <Skeleton height={12} width="65%" />
-            <Skeleton height={12} width="55%" />
-          </div>
+          <LoadingState label="Loading live YAML…" rows={4} columns={1} />
         ) : manifestError ? (
-          <div className="code-pane-state code-pane-state--error" role="alert">
-            {manifestError}
-          </div>
+          <ErrorState compact title="The manifest is unavailable" message={manifestError} />
         ) : (
           <ManifestCode code={manifest} label={`YAML for ${node.name}`} />
         )}
       </div>
 
-      <DialogFooter>
-        <Button
-          variant="danger"
-          iconOnly
-          className="resource-modal-delete"
-          onClick={onDelete}
-          aria-label="Delete resource"
-          title="Delete resource"
-        >
-          <DeleteIcon />
+      <DialogFooter className="resource-modal-footer">
+        <Button variant="danger" onClick={onDelete}>
+          Delete resource
         </Button>
         <DialogClose asChild>
           <Button>Close</Button>

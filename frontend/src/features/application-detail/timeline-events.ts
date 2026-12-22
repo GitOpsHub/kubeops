@@ -1,18 +1,9 @@
 import type { ApplicationOperation, ArgoAppStatus, KubeEvent, ValuesRevision } from '../../api/argo'
 import type { ApplicationOnboarding } from '../../api/onboarding'
 import { initiatorLabel, shortSha, valuesRevisionOf } from '../argo/operation-phases'
-import { statusMeta, type Tone } from '../../lib/status'
-
-export type TimelineIcon =
-  | 'onboard'
-  | 'rollout'
-  | 'complete'
-  | 'update'
-  | 'offboard'
-  | 'commit'
-  | 'deploy'
-  | 'warning'
-  | 'stop'
+import { plural } from '../../lib/format'
+import { statusMeta, statusWord, type Tone } from '../../lib/status'
+import { syncLinkState } from '../../lib/sync-link'
 
 export type TimelineEvent = {
   id: string
@@ -23,7 +14,13 @@ export type TimelineEvent = {
   tone: Tone
   href?: string
   hrefLabel?: string
-  icon: TimelineIcon
+  /**
+   * For something that happens once per cluster: its title without the
+   * cluster, e.g. "Deployed to", so the same event on several can be one line.
+   */
+  perCluster?: { title: string; clusterName: string }
+  /** The events a merged line stands for, one per cluster. */
+  parts?: TimelineEvent[]
 }
 
 export type TimelineSources = {
@@ -37,8 +34,8 @@ export type TimelineSources = {
 /**
  * The record's own timestamps, which are all there is without the console
  * endpoints. Nothing is given an invented time: the values commit rides along
- * as the detail of the update it belongs to, and a stage that has not
- * happened yet is shown as pending rather than dated.
+ * as the detail of the update it belongs to, and a rollout that has not
+ * completed has no entry.
  */
 function recordEvents(record: ApplicationOnboarding): TimelineEvent[] {
   const events: TimelineEvent[] = [
@@ -46,9 +43,8 @@ function recordEvents(record: ApplicationOnboarding): TimelineEvent[] {
       id: 'onboarded',
       at: record.createdAt,
       title: 'Onboarded',
-      detail: `${record.environment}-${record.region} · ${record.namespace}`,
+      detail: `${record.environment}-${record.region}, in ${record.namespace}`,
       tone: 'idle',
-      icon: 'onboard',
     },
   ]
 
@@ -61,7 +57,6 @@ function recordEvents(record: ApplicationOnboarding): TimelineEvent[] {
       detail: `${record.chartName} ${record.chartRevision}`,
       meta: revision ? `values ${revision.slice(0, 12)}` : undefined,
       tone: 'idle',
-      icon: 'update',
     })
   }
 
@@ -69,35 +64,27 @@ function recordEvents(record: ApplicationOnboarding): TimelineEvent[] {
     events.push({
       id: `target-${target.id}`,
       at: target.updatedAt,
-      title: `${target.clusterName} · ${target.status}`,
-      detail: target.message || `${target.syncStatus} · ${target.healthStatus}`,
-      meta: target.region,
+      title: `${statusWord('lifecycle', target.status)} on ${target.clusterName}`,
+      detail: target.message || syncLinkState(target.syncStatus, target.healthStatus).all,
+      perCluster: {
+        title: `${statusWord('lifecycle', target.status)} on`,
+        clusterName: target.clusterName,
+      },
       tone: statusMeta('lifecycle', target.status).tone,
       href: target.argoApplicationUrl,
-      hrefLabel: 'Argo CD ↗',
-      icon: target.status === 'offboarded' ? 'offboard' : 'rollout',
+      hrefLabel: 'Argo CD',
     })
   }
 
-  events.push(
-    record.completedAt
-      ? {
-          id: 'completed',
-          at: record.completedAt,
-          title: 'Rollout completed',
-          detail: 'Every deployment target reached its desired state.',
-          tone: 'ok',
-          icon: 'complete',
-        }
-      : {
-          id: 'completed',
-          at: null,
-          title: 'Rollout completed',
-          detail: 'Waiting for every deployment target to settle.',
-          tone: 'idle',
-          icon: 'complete',
-        },
-  )
+  if (record.completedAt) {
+    events.push({
+      id: 'completed',
+      at: record.completedAt,
+      title: 'Rollout completed',
+      detail: 'Every deployment target reached its desired state.',
+      tone: 'ok',
+    })
+  }
   return events
 }
 
@@ -120,31 +107,28 @@ function operationEvent(
     .filter(Boolean)
     .join(', ')
 
-  const described: Record<
-    ApplicationOperation['kind'],
-    Pick<TimelineEvent, 'title' | 'icon'> & { detail?: string }
-  > = {
+  const described: Record<ApplicationOperation['kind'], Pick<TimelineEvent, 'title' | 'detail'>> = {
     sync: {
       title: 'Sync requested',
-      icon: 'rollout',
-      detail: [scope, flags].filter(Boolean).join(' · '),
+      detail: [scope, flags].filter(Boolean).join(', '),
     },
-    'dry-run': { title: 'Dry run requested', icon: 'rollout', detail: scope },
+    'dry-run': { title: 'Dry run requested', detail: scope },
     rollback: {
       title: `Values rolled back to ${shortSha(String(params.commitSha ?? ''))}`,
-      icon: 'update',
       detail: params.valuesCommitSha
         ? `New commit ${shortSha(String(params.valuesCommitSha))}`
         : undefined,
     },
-    terminate: { title: `Sync terminated${cluster ? ` on ${cluster}` : ''}`, icon: 'stop' },
+    terminate: { title: `Sync terminated${cluster ? ` on ${cluster}` : ''}` },
     scale: {
-      title: `Scaled to ${String(params.replicas ?? '?')} ${params.replicas === 1 ? 'pod' : 'pods'}`,
-      icon: 'update',
+      title:
+        typeof params.replicas === 'number'
+          ? `Scaled to ${plural(params.replicas, 'pod')}`
+          : 'Scaled',
     },
-    offboard: { title: 'Offboard requested', icon: 'offboard' },
+    offboard: { title: 'Offboard requested' },
   }
-  const entry = described[operation.kind] ?? { title: operation.kind, icon: 'update' as const }
+  const entry = described[operation.kind] ?? { title: operation.kind }
   const failed = operation.result === 'failed'
   return {
     id: `operation-${operation.id}`,
@@ -153,11 +137,39 @@ function operationEvent(
     detail: entry.detail,
     meta: 'via KubeOps',
     tone: failed ? 'err' : 'info',
-    icon: entry.icon,
   }
 }
 
-/** Every dated thing known about this release, newest first, pending on top. */
+/**
+ * One line for what happened on several clusters at once: the same title and
+ * detail (which carries the revision) within the same minute.
+ */
+export function mergeClusters(events: TimelineEvent[]): TimelineEvent[] {
+  const groups = new Map<string, TimelineEvent[]>()
+  for (const event of events) {
+    const key =
+      event.perCluster && event.at
+        ? [event.perCluster.title, event.detail, event.at.slice(0, 16)].join('|')
+        : event.id
+    groups.set(key, [...(groups.get(key) ?? []), event])
+  }
+  return [...groups.values()].map((parts) => {
+    const [first] = parts
+    const clusters = new Set(parts.map((part) => part.perCluster?.clusterName))
+    if (!first.perCluster || clusters.size < 2) return first
+    const { meta, ...shared } = first
+    return {
+      ...shared,
+      id: `${first.id}-merged`,
+      title: `${first.perCluster.title} ${plural(clusters.size, 'cluster')}`,
+      meta: parts.every((part) => part.meta === meta) ? meta : undefined,
+      href: undefined,
+      parts,
+    }
+  })
+}
+
+/** Every dated thing known about this release, newest first. */
 export function buildTimeline(
   record: ApplicationOnboarding,
   sources: TimelineSources = {},
@@ -174,11 +186,10 @@ export function buildTimeline(
       id: `commit-${commit.sha}`,
       at: commit.committedAt,
       title: commit.message || 'Values commit',
-      meta: `${shortSha(commit.sha)} · ${commit.author || 'unknown author'}`,
+      meta: `${shortSha(commit.sha)} by ${commit.author || 'an unknown author'}`,
       tone: 'idle',
       href: commit.url,
-      hrefLabel: 'GitHub ↗',
-      icon: 'commit',
+      hrefLabel: 'GitHub',
     })
   }
 
@@ -190,15 +201,15 @@ export function buildTimeline(
         id: `deploy-${target.id}-${entry.id}`,
         at: entry.deployedAt ?? entry.deployStartedAt,
         title: `Deployed to ${target.clusterName}`,
+        perCluster: { title: 'Deployed to', clusterName: target.clusterName },
         detail: [
           values ? `values ${shortSha(values)}` : '',
           entry.revisions.length > 1 ? `chart ${entry.revisions[0]}` : '',
         ]
           .filter(Boolean)
-          .join(' · '),
+          .join(', '),
         meta: initiatorLabel(entry.initiatedBy),
         tone: 'ok',
-        icon: 'deploy',
       })
     }
     for (const [index, event] of (sources.warnings?.[target.id] ?? []).entries()) {
@@ -206,17 +217,14 @@ export function buildTimeline(
         id: `warning-${target.id}-${index}`,
         at: event.lastSeen ?? event.firstSeen,
         title: `${event.reason} on ${target.clusterName}`,
+        perCluster: { title: `${event.reason} on`, clusterName: target.clusterName },
         detail: event.message,
-        meta: event.count > 1 ? `×${event.count}` : undefined,
+        meta: event.count > 1 ? plural(event.count, 'time') : undefined,
         tone: 'warn',
-        icon: 'warning',
       })
     }
   }
 
-  return events.sort((left, right) => {
-    if (!left.at) return -1
-    if (!right.at) return 1
-    return right.at.localeCompare(left.at)
-  })
+  const known = (event: TimelineEvent) => event.at ?? ''
+  return mergeClusters(events.sort((left, right) => known(right).localeCompare(known(left))))
 }

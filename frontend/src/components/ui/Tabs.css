@@ -1,49 +1,106 @@
-.tablist {
+.tab-strip {
   display: flex;
-  gap: var(--space-1);
-  overflow-x: auto;
+  gap: var(--space-4);
+  align-items: center;
+  min-width: 0;
+  padding-inline: var(--inset);
+  background: var(--surface);
   border-bottom: 1px solid var(--border);
+}
+
+.tab-strip--sticky {
+  position: sticky;
+  top: var(--sticky-top);
+  z-index: var(--z-sticky);
+}
+
+.tablist {
+  position: relative;
+  --fade-start: 0px;
+  --fade-end: 0px;
+
+  display: flex;
+  flex: 1;
+  gap: var(--space-5);
+  min-width: 0;
+  overflow-x: auto;
   scrollbar-width: none;
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    var(--text) var(--fade-start),
+    var(--text) calc(100% - var(--fade-end)),
+    transparent
+  );
+}
+
+.tablist[data-fade-start] {
+  --fade-start: 32px;
+}
+
+.tablist[data-fade-end] {
+  --fade-end: 32px;
 }
 
 .tab {
   position: relative;
+  display: inline-flex;
   flex: 0 0 auto;
+  gap: 6px;
+  align-items: center;
   min-height: 40px;
-  padding: 0 var(--space-3);
+  padding: 0;
   color: var(--text-muted);
   background: none;
   border: 0;
-  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
-  font-size: var(--text-sm);
-  font-weight: 500;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
 }
 
-.tab:hover {
-  color: var(--text);
+/* The strip scrolls, which would clip a ring drawn outside the tab. */
+.tab:focus-visible {
+  outline-offset: -2px;
 }
 
+.tab:hover,
 .tab[aria-selected='true'] {
   color: var(--text);
 }
 
+.tab[aria-selected='true'] {
+  font-weight: var(--weight-semibold);
+}
+
 .tab[aria-selected='true']::after {
-  content: '';
   position: absolute;
-  right: var(--space-2);
-  bottom: -1px;
-  left: var(--space-2);
+  right: 0;
+  bottom: 0;
+  left: 0;
   height: 2px;
   background: var(--accent);
-  border-radius: 2px 2px 0 0;
+  content: '';
 }
 
-.tabpanel {
-  padding-top: var(--space-4);
-  border-radius: var(--radius-sm);
+.tab-count {
+  color: var(--text-subtle);
+  font-size: var(--text-2xs);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--weight-regular);
 }
 
-/* A page already spaces its children; adding the padding doubled the gap. */
-.page > .tabpanel {
-  padding-top: 0;
+.tab-strip-end {
+  flex: 0 0 auto;
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.tabpanel:focus-visible {
+  outline-offset: -2px;
+}
+
+@media (max-width: 640px) {
+  .tab {
+    min-height: 44px;
+  }
 }

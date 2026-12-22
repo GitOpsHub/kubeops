@@ -1,24 +1,18 @@
 .filter-button {
   display: inline-flex;
-  gap: var(--space-1);
+  gap: 6px;
   align-items: center;
-  height: 32px;
+  min-height: var(--control);
   max-width: 260px;
-  padding: 0 var(--space-2) 0 var(--space-3);
+  padding: 0 var(--space-2) 0 10px;
   color: var(--text-muted);
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-sm);
   font-size: var(--text-xs);
-  transition:
-    border-color var(--dur-fast) var(--ease-out),
-    background var(--dur-fast) var(--ease-out);
 }
 
-.filter-button:hover {
-  border-color: var(--border-strong);
-}
-
+.filter-button:hover,
 .filter-button[data-state='open'] {
   background: var(--surface-hover);
 }
@@ -26,7 +20,6 @@
 .filter-button-value {
   overflow: hidden;
   color: var(--text);
-  font-weight: var(--weight-medium);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -35,16 +28,14 @@
   width: 14px;
   height: 14px;
   flex: 0 0 auto;
-  color: var(--text-subtle);
 }
 
 .filter-button.is-active {
-  background: var(--accent-soft);
-  border-color: var(--accent-border);
+  background: var(--surface-selected);
 }
 
 .filter-button.is-active .filter-button-value {
-  color: var(--accent);
+  font-weight: var(--weight-semibold);
 }
 
 .filter-menu {

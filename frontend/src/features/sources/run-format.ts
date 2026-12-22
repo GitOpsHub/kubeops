@@ -1,5 +1,4 @@
-import type { CloudSource, SyncRun } from '../../api/inventory'
-import { isOlderThan } from '../../lib/format'
+import type { SyncRun } from '../../api/inventory'
 
 /**
  * How long a run took, from the moment a worker picked it up to its
@@ -28,15 +27,6 @@ export function formatDuration(ms: number | null) {
   return `${hours}h ${String(minutes % 60).padStart(2, '0')}m`
 }
 
-/** A succeeded sync that is too old to trust reads as stale, not healthy. */
-export function sourceStanding(source: CloudSource, staleMs: number, now = Date.now()) {
-  if (!source.enabled) return 'disabled'
-  if (source.lastSyncStatus === 'succeeded' && isOlderThan(source.lastSyncAt, staleMs, now)) {
-    return 'stale'
-  }
-  return source.lastSyncStatus || 'unknown'
-}
-
 /** Newest-first runs split per source, each list capped at `limit`. */
 export function runsBySource(runs: SyncRun[], limit: number) {
   const grouped = new Map<string, SyncRun[]>()
@@ -46,4 +36,12 @@ export function runsBySource(runs: SyncRun[], limit: number) {
     else if (list.length < limit) list.push(run)
   }
   return grouped
+}
+
+/**
+ * A run's count, or null when it has none to report. A run that failed or is
+ * still going stores 0, which would read as "found nothing".
+ */
+export function runCount(run: SyncRun, value: number) {
+  return value === 0 && run.status !== 'succeeded' ? null : value
 }

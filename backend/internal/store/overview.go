@@ -250,7 +250,8 @@ func roundedMillis(value *float64) *int64 {
 }
 
 // overviewAttention lists what an operator should look at, worst first:
-// failures before degraded or partial states before stale sources. Each group
+// failures, then degraded clusters, partial applications, and stale sources, the
+// order the Overview page uses, so the cap drops the least urgent. Each group
 // is capped in SQL so one noisy category cannot hide the others entirely.
 func (s *Store) overviewAttention(ctx context.Context, sourceIDs []string, staleAfter time.Duration, stats *model.OverviewStats) error {
 	type ranked struct {
@@ -280,7 +281,7 @@ func (s *Store) overviewAttention(ctx context.Context, sourceIDs []string, stale
 		}
 		item.Kind = model.AttentionApplication
 		item.Href = "/applications/" + url.PathEscape(item.ID)
-		severity := 1
+		severity := 2
 		if item.Status == model.OnboardingFailed {
 			severity = 0
 		}
@@ -343,7 +344,7 @@ func (s *Store) overviewAttention(ctx context.Context, sourceIDs []string, stale
 		}
 		item.Kind = model.AttentionSource
 		item.Href = "/sources?" + url.Values{"source": {item.ID}}.Encode()
-		severity := 2
+		severity := 3
 		if lastStatus == "failed" {
 			severity = 0
 			item.Status = "failed"

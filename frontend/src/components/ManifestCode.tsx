@@ -44,7 +44,13 @@ export function ManifestCode({ code, label, copyLabel = 'YAML', language = 'YAML
           <CopyButton value={code} label={copyLabel} className="manifest-code-copy" />
         </span>
       </div>
-      <pre className="code-pane" aria-label={label} style={{ '--gutter': gutter } as object}>
+      <pre
+        className="code-pane"
+        aria-label={label}
+        // It scrolls and holds nothing focusable, so the arrow keys need a stop.
+        tabIndex={0}
+        style={{ '--line-gutter': gutter } as object}
+      >
         <code>
           {lines.map((line, index) => (
             <span className="code-line" key={index}>

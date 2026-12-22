@@ -4,12 +4,11 @@ import { statusMeta } from './status'
 
 /** Geometry for a Kubernetes topology with ownership and traffic relationships. */
 
-/* Compact operator cards keep a five-stage topology close to 1:1 scale on a
-   laptop while leaving enough height for kind, name, and state to scan cleanly. */
-export const cardWidth = 248
-export const cardHeight = 64
-export const columnGap = 44
-export const rowGap = 18
+/* Two lines of text per card, so five stages fit a laptop near 1:1 scale. */
+export const cardWidth = 208
+export const cardHeight = 44
+export const columnGap = 40
+export const rowGap = 10
 
 type GraphResourceNode = ResourceTreeNode & {
   virtual?: boolean
@@ -21,7 +20,7 @@ export type PositionedNode = GraphResourceNode & {
   y: number
 }
 
-export type GraphEdge = {
+type GraphEdge = {
   id: string
   relation: 'owns' | 'routes'
   /** The uids at either end, so an edge can follow its cards (e.g. dimming). */
@@ -33,13 +32,13 @@ export type GraphEdge = {
   toY: number
 }
 
-export type GraphLane = {
+type GraphLane = {
   id: string
   label: string
   x: number
 }
 
-export type ResourceGraphLayout = {
+type ResourceGraphLayout = {
   nodes: PositionedNode[]
   edges: GraphEdge[]
   lanes: GraphLane[]
@@ -302,9 +301,8 @@ export function layoutResourceGraph(nodes: ResourceNode[]): ResourceGraphLayout 
       relation: 'owns',
       from: parent.uid,
       to: child.uid,
-      fromX: parent.x + cardWidth,
+      ...facingSides(parent.x, child.x),
       fromY: parent.y + cardHeight / 2,
-      toX: child.x,
       toY: child.y + cardHeight / 2,
     })
   }
@@ -357,28 +355,43 @@ export function layoutResourceGraph(nodes: ResourceNode[]): ResourceGraphLayout 
 }
 
 /**
+ * Where an ownership edge leaves the parent and enters the child. Lanes follow
+ * the kind, not the owner, so a child can sit left of its parent (a claim made
+ * by a StatefulSet) or in the same lane (a CronJob's Job); that one is joined
+ * right side to right side, around the gap between lanes.
+ */
+function facingSides(parentX: number, childX: number) {
+  if (childX > parentX) return { fromX: parentX + cardWidth, toX: childX }
+  if (childX < parentX) return { fromX: parentX, toX: childX + cardWidth }
+  return { fromX: parentX + cardWidth, toX: childX + cardWidth }
+}
+
+/**
  * An orthogonal connector: out of the parent, across to a midpoint, down or up
- * to the child's row, then into the child. The quarter-circle corners keep it
- * from reading as a hard schematic.
+ * to the child's row, then into the child, in whichever direction it lies. The
+ * quarter-circle corners keep it from reading as a hard schematic.
  */
 export function edgePath(edge: Omit<GraphEdge, 'from' | 'to'>, radius = 10): string {
-  const midX = edge.fromX + (edge.toX - edge.fromX) / 2
+  const midX = edge.toX === edge.fromX ? edge.fromX + columnGap / 2 : (edge.fromX + edge.toX) / 2
   if (Math.abs(edge.toY - edge.fromY) < 1) {
     return `M ${edge.fromX} ${edge.fromY} H ${edge.toX}`
   }
   const down = edge.toY > edge.fromY
-  const sweepIn = down ? 1 : 0
-  const sweepOut = down ? 0 : 1
+  // Which way each horizontal leg runs: 1 to the right, -1 to the left.
+  const out = midX > edge.fromX ? 1 : -1
+  const into = edge.toX > midX ? 1 : -1
+  const sweepIn = down === out > 0 ? 1 : 0
+  const sweepOut = down === into > 0 ? 0 : 1
   const corner = Math.min(radius, Math.abs(edge.toY - edge.fromY) / 2)
   const beforeCorner = down ? edge.fromY + corner : edge.fromY - corner
   const afterCorner = down ? edge.toY - corner : edge.toY + corner
 
   return [
     `M ${edge.fromX} ${edge.fromY}`,
-    `H ${midX - corner}`,
+    `H ${midX - out * corner}`,
     `A ${corner} ${corner} 0 0 ${sweepIn} ${midX} ${beforeCorner}`,
     `V ${afterCorner}`,
-    `A ${corner} ${corner} 0 0 ${sweepOut} ${midX + corner} ${edge.toY}`,
+    `A ${corner} ${corner} 0 0 ${sweepOut} ${midX + into * corner} ${edge.toY}`,
     `H ${edge.toX}`,
   ].join(' ')
 }
@@ -422,17 +435,6 @@ export function ownerFirstOrder(nodes: PositionedNode[]): PositionedNode[] {
   return [...ordered, ...nodes.filter((node) => !placed.has(node))]
 }
 
-/**
- * Shortens a name from the middle. Generated names differ at the end — a
- * ReplicaSet hash, a Pod's random suffix — so an end ellipsis would hide the
- * one part that tells siblings apart.
- */
-export function middleTruncate(name: string, max: number) {
-  if (name.length <= max) return name
-  const tail = Math.ceil((max - 1) * 0.6)
-  return `${name.slice(0, max - 1 - tail)}…${name.slice(-tail)}`
-}
-
 /* Filtering for the graph ---------------------------------------------- */
 
 /** The health buckets offered as filters, in severity-neutral reading order. */
@@ -472,16 +474,6 @@ export function resourceSyncLabel(node: ResourceNode) {
 
 const churnKinds = new Set(['replicaset', 'pod'])
 
-/** Whether anything but the dimming search is narrowing the set. */
-export function hasActiveFilters(filters: ResourceFilters) {
-  return (
-    filters.kinds.length > 0 ||
-    Boolean(filters.health) ||
-    Boolean(filters.sync) ||
-    filters.hideReplicaSetsAndPods
-  )
-}
-
 /** Applies every filter except the search, which only dims. */
 export function filterResources(nodes: ResourceNode[], filters: ResourceFilters) {
   return nodes.filter(
@@ -507,22 +499,6 @@ export function countBy(nodes: ResourceNode[], label: (node: ResourceNode) => st
     if (key) counts.set(key, (counts.get(key) ?? 0) + 1)
   }
   return counts
-}
-
-// Argo CD's per-node info rows carry the reason a Pod is unhealthy, e.g.
-// "Status Reason: CrashLoopBackOff".
-const reasonRows = new Set(['status reason', 'reason', 'message'])
-
-/**
- * The line a card shows under its name when something needs attention: the
- * canonical health label, plus the reason when Argo CD reports one. Healthy,
- * suspended, and unknown resources get none, so the line itself is a signal.
- */
-export function resourceStatusMessage(node: ResourceNode) {
-  const meta = statusMeta('health', node.healthStatus)
-  if (meta.tone !== 'err' && meta.tone !== 'warn' && !meta.inFlight) return ''
-  const reason = node.info?.find((row) => reasonRows.has(row.name.toLowerCase()))?.value
-  return reason ? `${meta.label} · ${reason}` : meta.label
 }
 
 /* Sorting for the list view ------------------------------------------- */

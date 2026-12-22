@@ -1,4 +1,6 @@
-import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import type { Tone } from '../../lib/status'
+import { StatusMark } from './StatusMark'
 import './Tabs.css'
 
 /**
@@ -10,6 +12,10 @@ export type TabItem = {
   id: string
   label: string
   content: ReactNode
+  /** Printed after the label; leave it out until it is known. */
+  count?: number
+  /** Draws a status mark before the label. */
+  tone?: Tone
 }
 
 type Props = {
@@ -17,9 +23,13 @@ type Props = {
   activeId: string
   onChange: (id: string) => void
   label: string
+  /** Keeps the strip under the page's top bar while its panel scrolls. */
+  sticky?: boolean
+  /** Context at the strip's right end, e.g. what the panels are about. */
+  end?: ReactNode
 }
 
-export function Tabs({ items, activeId, onChange, label }: Props) {
+export function Tabs({ items, activeId, onChange, label, sticky = false, end }: Props) {
   const baseId = useId()
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({})
   const listRef = useRef<HTMLDivElement | null>(null)
@@ -52,6 +62,29 @@ export function Tabs({ items, activeId, onChange, label }: Props) {
     event.preventDefault()
   }
 
+  // Tabs past an edge are faded there, so a strip that scrolls looks like one.
+  const [hidden, setHidden] = useState({ start: false, end: false })
+  function updateFade() {
+    const list = listRef.current
+    if (!list) return
+    const next = {
+      start: list.scrollLeft > 1,
+      end: list.scrollLeft + list.clientWidth < list.scrollWidth - 1,
+    }
+    setHidden((current) =>
+      current.start === next.start && current.end === next.end ? current : next,
+    )
+  }
+  useEffect(() => {
+    const list = listRef.current
+    if (!list) return
+    updateFade()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(updateFade)
+    observer.observe(list)
+    return () => observer.disconnect()
+  }, [items.length])
+
   const active = items.find((item) => item.id === activeId) ?? items[0]
 
   // On a phone the tab strip scrolls sideways, and a deep link to a late tab
@@ -69,34 +102,47 @@ export function Tabs({ items, activeId, onChange, label }: Props) {
 
   return (
     <>
-      <div
-        ref={listRef}
-        className="tablist"
-        role="tablist"
-        aria-label={label}
-        onKeyDown={handleKeyDown}
-      >
-        {items.map((item) => {
-          const selected = item.id === active.id
-          return (
-            <button
-              key={item.id}
-              type="button"
-              role="tab"
-              id={`${baseId}-tab-${item.id}`}
-              className="tab"
-              aria-selected={selected}
-              aria-controls={`${baseId}-panel-${item.id}`}
-              tabIndex={selected ? 0 : -1}
-              ref={(node) => {
-                tabRefs.current[item.id] = node
-              }}
-              onClick={() => onChange(item.id)}
-            >
-              {item.label}
-            </button>
-          )
-        })}
+      <div className={sticky ? 'tab-strip tab-strip--sticky' : 'tab-strip'}>
+        <div
+          ref={listRef}
+          className="tablist"
+          role="tablist"
+          aria-label={label}
+          data-fade-start={hidden.start || undefined}
+          data-fade-end={hidden.end || undefined}
+          onKeyDown={handleKeyDown}
+          onScroll={updateFade}
+        >
+          {items.map((item) => {
+            const selected = item.id === active.id
+            return (
+              <button
+                key={item.id}
+                type="button"
+                role="tab"
+                id={`${baseId}-tab-${item.id}`}
+                className="tab"
+                aria-selected={selected}
+                aria-controls={`${baseId}-panel-${item.id}`}
+                tabIndex={selected ? 0 : -1}
+                ref={(node) => {
+                  tabRefs.current[item.id] = node
+                }}
+                onClick={() => onChange(item.id)}
+              >
+                {item.tone && <StatusMark tone={item.tone} size={10} />}
+                {item.label}
+                {item.count !== undefined && (
+                  <>
+                    {' '}
+                    <span className="tab-count">{item.count}</span>
+                  </>
+                )}
+              </button>
+            )
+          })}
+        </div>
+        {end && <div className="tab-strip-end">{end}</div>}
       </div>
       {/* Every panel is in the DOM so each tab's aria-controls resolves, but
           only the active one renders its content: the others may poll or

@@ -341,8 +341,8 @@ export function getValuesRevisions(onboardingId: string, limit = 20, signal?: Ab
 
 /**
  * The values file at one commit. The server replaces secret-looking values
- * with `<redacted>` and lists their dotted paths; `*` means the file did not
- * parse and was withheld entirely.
+ * with `<redacted>` and lists their dotted paths; `*` means the file could
+ * not be redacted safely and was withheld entirely. Comments are dropped.
  */
 export type RevisionValues = {
   sha: string

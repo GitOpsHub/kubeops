@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { clusterStatus, deltaTone, statusMeta, type StatusDomain, type StatusMeta } from './status'
+import { buildTarget } from '../test/mock-api'
+import {
+  clusterStatus,
+  compareTargets,
+  rollupState,
+  statusMeta,
+  worstTarget,
+  type StatusDomain,
+  type StatusMeta,
+} from './status'
 
 describe('statusMeta', () => {
   const cases: [StatusDomain, string | null, Partial<StatusMeta>][] = [
@@ -39,19 +48,6 @@ describe('statusMeta', () => {
   })
 })
 
-describe('deltaTone', () => {
-  it.each([
-    ['Synced', 'Healthy', 'converged'],
-    ['Synced', 'Progressing', 'reconciling'],
-    ['OutOfSync', 'Healthy', 'diverged'],
-    ['Synced', 'Degraded', 'diverged'],
-    ['', '', 'unknown'],
-    ['Synced', 'Suspended', 'unknown'],
-  ])('reads sync %s and health %s as %s', (sync, health, expected) => {
-    expect(deltaTone(sync, health)).toBe(expected)
-  })
-})
-
 describe('clusterStatus', () => {
   it.each([
     ['ACTIVE', null, 'active'],
@@ -76,5 +72,54 @@ describe('clusterStatus', () => {
 
   it.each(['failed', 'error', 'degraded', 'canceled'])('colours %s as an error', (status) => {
     expect(statusMeta('cluster', status).tone).toBe('err')
+  })
+})
+
+describe('ranking targets', () => {
+  const target = (clusterName: string, healthStatus: string, syncStatus = 'Synced', status = '') =>
+    buildTarget({
+      id: clusterName,
+      clusterName,
+      healthStatus,
+      syncStatus,
+      status: (status || 'healthy') as 'healthy',
+    })
+
+  it('orders by lifecycle failure, then health, then sync, then name', () => {
+    const targets = [
+      target('i-healthy-b', 'Healthy'),
+      target('h-healthy-a', 'Healthy'),
+      target('g-sync-unknown', 'Healthy', 'Unknown'),
+      target('f-drifted', 'Healthy', 'OutOfSync'),
+      target('e-suspended', 'Suspended'),
+      target('d-progressing', 'Progressing'),
+      target('c-missing', 'Missing'),
+      target('b-degraded', 'Degraded'),
+      target('a-unknown', 'Unknown'),
+      target('z-failed', 'Healthy', 'Synced', 'failed'),
+    ]
+    expect([...targets].sort(compareTargets).map((item) => item.clusterName)).toEqual([
+      'z-failed',
+      'a-unknown',
+      'b-degraded',
+      'c-missing',
+      'd-progressing',
+      'e-suspended',
+      'f-drifted',
+      'g-sync-unknown',
+      'h-healthy-a',
+      'i-healthy-b',
+    ])
+    expect(worstTarget(targets)?.clusterName).toBe('z-failed')
+    expect(worstTarget([])).toBeUndefined()
+  })
+
+  it('rolls health and sync up independently', () => {
+    // The degraded target is synced and the drifted one is healthy; the
+    // release is both degraded and drifted.
+    expect(
+      rollupState([target('a', 'Healthy', 'OutOfSync'), target('b', 'Degraded', 'Synced')]),
+    ).toEqual({ syncStatus: 'OutOfSync', healthStatus: 'Degraded' })
+    expect(rollupState([])).toEqual({ syncStatus: '', healthStatus: '' })
   })
 })

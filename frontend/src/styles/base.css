@@ -11,6 +11,8 @@
 
 html {
   -webkit-text-size-adjust: 100%;
+  /* Keyboard focus and anchors must not land under the sticky top bar. */
+  scroll-padding-top: calc(var(--header-height) + var(--space-3));
 }
 
 body {
@@ -18,14 +20,13 @@ body {
   min-width: 320px;
   min-height: 100vh;
   color: var(--text);
-  background: var(--canvas);
+  /* The sheet, not the canvas: past the end of a page there is only work area.
+     index.html and useTheme also read it for the browser's own chrome. */
+  background: var(--surface);
   font-family: var(--font-sans);
   font-size: var(--text-sm);
-  font-feature-settings:
-    'cv11' 1,
-    'ss01' 1;
   font-synthesis: none;
-  line-height: 1.5;
+  line-height: var(--leading-sm);
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
 }
@@ -35,22 +36,22 @@ h2,
 h3,
 h4 {
   margin: 0;
-  font-family: var(--font-display);
   font-weight: var(--weight-semibold);
-  letter-spacing: -0.018em;
-  line-height: 1.2;
 }
 
 h1 {
-  font-size: var(--text-2xl);
+  font-size: var(--text-xl);
+  line-height: var(--leading-xl);
 }
 
 h2 {
-  font-size: var(--text-lg);
+  font-size: var(--text-md);
+  line-height: var(--leading-md);
 }
 
 h3 {
-  font-size: var(--text-md);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
 }
 
 p,
@@ -66,15 +67,47 @@ ol {
   padding: 0;
 }
 
+/* Links are ink. The underline is what makes them links, so it is always
+   drawn except where a whole row or a navigation item is the link. */
 a {
   color: var(--accent);
-  text-decoration-color: color-mix(in srgb, var(--accent) 35%, transparent);
-  text-underline-offset: 2px;
+  text-decoration-color: var(--border-strong);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
 }
 
 a:hover {
-  color: var(--accent-hover);
   text-decoration-color: currentcolor;
+}
+
+/* A name that is its row's link: underlined on hover only. */
+.name-link {
+  color: var(--text);
+  font-weight: var(--weight-semibold);
+  text-decoration: none;
+}
+
+.name-link:hover {
+  text-decoration: underline;
+  text-decoration-color: currentcolor;
+}
+
+/* Stretches a link over its nearest positioned ancestor, so a whole row is the
+   target while other controls in it stay reachable: raise those with
+   `position: relative`. */
+.stretch-link::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+}
+
+.stretch-link:focus-visible {
+  outline: none;
+}
+
+.stretch-link:focus-visible::after {
+  outline: var(--focus-ring-width) solid var(--focus-ring-color);
+  outline-offset: -2px;
 }
 
 button,
@@ -119,16 +152,6 @@ pre,
   font-variant-numeric: tabular-nums;
 }
 
-/* Eyebrow above a title. The only place text is uppercased. */
-.kicker {
-  color: var(--text-subtle);
-  font-family: var(--font-display);
-  font-size: var(--text-2xs);
-  font-weight: var(--weight-semibold);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-
 .muted {
   color: var(--text-muted);
 }
@@ -143,34 +166,31 @@ pre,
 .select,
 .textarea {
   width: 100%;
-  min-height: 36px;
-  padding: 0 var(--space-3);
+  min-height: var(--control);
+  padding: 0 10px;
   color: var(--text);
   background: var(--surface);
   border: 1px solid var(--border-control);
   border-radius: var(--radius-sm);
   font-size: var(--text-sm);
-  box-shadow: var(--shadow-xs);
-  transition: border-color var(--dur-fast) var(--ease-out);
 }
 
 .input:hover,
 .select:hover,
 .textarea:hover {
-  border-color: var(--text-subtle);
+  border-color: var(--text-muted);
 }
 
 .input:focus-visible,
 .select:focus-visible,
 .textarea:focus-visible {
-  border-color: var(--accent);
-  outline-offset: 0;
+  outline-offset: -1px;
 }
 
 .input[aria-invalid='true'],
 .select[aria-invalid='true'],
 .textarea[aria-invalid='true'] {
-  border-color: var(--err-fg);
+  border-color: var(--err-solid);
 }
 
 .input:disabled,
@@ -183,21 +203,21 @@ pre,
 
 .select {
   width: auto;
-  padding-right: var(--space-6);
+  padding-right: 28px;
   appearance: none;
   background-image:
-    linear-gradient(45deg, transparent 50%, var(--text-subtle) 50%),
-    linear-gradient(135deg, var(--text-subtle) 50%, transparent 50%);
+    linear-gradient(45deg, transparent 50%, var(--text-muted) 50%),
+    linear-gradient(135deg, var(--text-muted) 50%, transparent 50%);
   background-position:
-    calc(100% - 15px) 50%,
+    calc(100% - 14px) 50%,
     calc(100% - 10px) 50%;
-  background-size: 5px 5px;
+  background-size: 4px 4px;
   background-repeat: no-repeat;
 }
 
 .textarea {
   min-height: 140px;
-  padding: var(--space-3);
+  padding: 10px;
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   line-height: 1.6;
@@ -221,9 +241,9 @@ pre,
 
 .field > span:first-child,
 .field > label:first-child {
-  color: var(--text-muted);
+  color: var(--text);
   font-size: var(--text-xs);
-  font-weight: 500;
+  font-weight: var(--weight-semibold);
 }
 
 .field-hint {
@@ -287,68 +307,36 @@ pre,
 @keyframes rise-in {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(4px);
   }
+}
+
+/* A row whose status just changed gets one wash of the selected surface. */
+@keyframes change-wash {
+  from {
+    background-color: var(--surface-selected);
+  }
+}
+
+.has-changed {
+  animation: change-wash var(--dur-flash) var(--ease-out);
 }
 
 /* Touch targets --------------------------------------------------------- */
 
-/* Desktop density is 30px controls; a thumb needs more. On phones every
-   control clears 32px, and buttons and fields 36px. The `html` prefix outranks
-   each component's own sizing without depending on stylesheet order. */
+/* Text-sized controls that have no height of their own: a thumb needs more
+   room than a line of text. `--control` already grows on a phone. */
 @media (max-width: 640px) {
-  html .btn,
-  html .btn--sm,
-  html .select,
-  html .input,
-  html .table-footer .select,
-  html .toggle-group-item,
-  html .status-strip-item {
-    min-height: 36px;
-  }
-
-  html .status-strip-item {
-    height: auto;
-  }
-
-  html .release-option,
-  html .target-card-op,
-  html .log-field .select,
-  html .log-search .input {
-    min-height: 36px;
-  }
-
-  html .toggle-group--sm .toggle-group-item,
-  html .log-tool,
-  html .log-level-chip {
-    min-width: 32px;
-    min-height: 32px;
-  }
-
-  html .target-card-action {
-    width: 32px;
-    height: 32px;
-  }
-
-  html .command-trigger,
-  html .sync-menu-trigger {
-    width: 36px;
-  }
-
-  html .switch,
-  html .application-tile-argo,
   html .link-button,
-  html .page-back,
-  html .column-sort,
-  html .breadcrumbs a {
+  html .column-sort {
     display: inline-flex;
     align-items: center;
     min-height: 32px;
   }
 
   html .row-expander {
-    width: 32px;
-    height: 32px;
+    min-width: 32px;
+    min-height: 32px;
   }
 
   /* Stays a block box so a long name still ends in an ellipsis. */
@@ -370,8 +358,8 @@ pre,
 
 /*
  * Forced colours (Windows High Contrast) throws away backgrounds and shadows,
- * so anything that relied on a tint to read as a control or a status needs a
- * real border, and status dots keep their fill as system text colour.
+ * so anything that relied on a tint to read as a control or a selection needs
+ * a real border. Status marks need nothing: their shapes carry the meaning.
  */
 @media (forced-colors: active) {
   :focus-visible {
@@ -380,34 +368,24 @@ pre,
 
   .btn,
   .chip,
-  .tag,
-  .status-badge,
   .banner,
   .toast {
     border: 1px solid CanvasText;
   }
 
-  /* Every pill already has an outline here, so the chosen one needs more
-     than a border to stand apart. */
-  .toggle-group-item[aria-pressed='true'],
-  .target-switch-item[aria-pressed='true'] {
-    border: 2px solid Highlight;
+  .segment.is-active,
+  .nav-link.is-active {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
   }
 
-  .status-dot,
-  .status-badge::before {
-    forced-color-adjust: none;
-    background: CanvasText;
-  }
-
-  .data-table tr:focus-visible > td {
+  .data-table tr:focus-visible > :is(th, td) {
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }
 
   /* Backgrounds are repainted as Canvas unless the mark opts out. */
-  .tab[aria-selected='true']::after,
-  .nav-link.is-active::before {
+  .tab[aria-selected='true']::after {
     forced-color-adjust: none;
     background: Highlight;
   }

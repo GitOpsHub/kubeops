@@ -25,14 +25,21 @@ function renderPagination(props: Partial<Parameters<typeof Pagination>[0]> = {})
 describe('Pagination', () => {
   it.each([
     [{ summary: 'pages' as const, page: 2, total: 30 }, 'Page 2 of 2 · 30 applications'],
-    [{ summary: 'pages' as const, page: 1, total: 1 }, 'Page 1 of 1 · 1 application'],
-    [{ summary: 'pages' as const, page: 1, total: 0 }, 'Page 1 of 1 · 0 applications'],
+    // One page, but only at this size: the size control has to stay to undo it.
+    [{ summary: 'pages' as const, pageSize: 100, total: 60 }, 'Page 1 of 1 · 60 applications'],
+    // A stale link past the end needs its way back.
+    [{ summary: 'pages' as const, page: 2, total: 1 }, 'Page 2 of 1 · 1 application'],
     [{ summary: 'range' as const, page: 1, total: 60 }, 'Showing 1–25 of 60 applications'],
     [{ summary: 'range' as const, page: 3, total: 60 }, 'Showing 51–60 of 60 applications'],
-    [{ summary: 'range' as const, page: 1, total: 0 }, 'No applications'],
+    [{ summary: 'range' as const, page: 2, total: 0 }, 'No applications'],
   ])('summarises %j as "%s"', (props, text) => {
     renderPagination(props)
     expect(screen.getByText(text)).toBeInTheDocument()
+  })
+
+  it.each([0, 1, 25])('draws nothing for a list of %i that fits every page size', (total) => {
+    renderPagination({ total })
+    expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
   })
 
   it('pages and resizes through its controls', async () => {

@@ -15,25 +15,11 @@ export function colorVar(color: ChartColor | undefined) {
   return `var(--${color}-solid)`
 }
 
-/** Categorical slots in their fixed order; the nth entity always gets the nth. */
-export function chartSlot(index: number): ChartColor {
-  return `chart-${((index % 6) + 1) as 1 | 2 | 3 | 4 | 5 | 6}`
-}
+const statusTones: string[] = ['ok', 'warn', 'err', 'info', 'idle'] satisfies Tone[]
 
-const entranceMs = 900
-
-/**
- * True for the first moments after a chart mounts, which is the only time it
- * draws in. Marks added by a later poll arrive after this flips, so a refresh
- * never replays the animation.
- */
-export function useEntrance() {
-  const [entering, setEntering] = useState(true)
-  useEffect(() => {
-    const timer = window.setTimeout(() => setEntering(false), entranceMs)
-    return () => window.clearTimeout(timer)
-  }, [])
-  return entering
+/** The status a mark's colour stands for, or null when it only tells series apart. */
+export function statusToneOf(color: ChartColor | undefined): Tone | null {
+  return color && statusTones.includes(color) ? (color as Tone) : null
 }
 
 /**

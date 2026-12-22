@@ -69,3 +69,23 @@ describe('Tabs on a narrow strip', () => {
     expect(list.scrollLeft).toBe(100)
   })
 })
+
+describe('Tabs with context', () => {
+  it('counts a tab only when the number is known', () => {
+    render(
+      <Tabs
+        label="Details"
+        activeId="a"
+        onChange={() => {}}
+        end="prod-us-east"
+        items={[
+          { id: 'a', label: 'Events', content: 'a', count: 3, tone: 'warn' },
+          { id: 'b', label: 'Logs', content: 'b' },
+        ]}
+      />,
+    )
+    expect(screen.getByRole('tab', { name: 'Events 3' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Logs' })).toBeInTheDocument()
+    expect(screen.getByText('prod-us-east')).toBeInTheDocument()
+  })
+})

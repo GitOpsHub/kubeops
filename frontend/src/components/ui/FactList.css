@@ -1,0 +1,80 @@
+.fact-list {
+  display: grid;
+  column-gap: var(--space-6);
+  max-width: var(--measure-facts);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+}
+
+.fact-list--1 {
+  max-width: var(--measure);
+}
+
+.fact-list--2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.fact-list--3 {
+  max-width: none;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.fact {
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: minmax(96px, 136px) minmax(0, 1fr);
+  align-items: center;
+  min-height: 32px;
+}
+
+.fact dt {
+  color: var(--text-subtle);
+}
+
+.fact dd {
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
+  min-width: 0;
+}
+
+.fact-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.fact-text--cut {
+  display: flex;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.fact-head {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
+.fact .btn--icon {
+  width: 24px;
+  min-height: 24px;
+}
+
+@media (max-width: 1280px) {
+  .fact-list--3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .fact-list--2,
+  .fact-list--3 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .fact .btn--icon {
+    width: 32px;
+    min-height: 32px;
+  }
+}

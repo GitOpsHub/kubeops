@@ -1,19 +1,20 @@
 import { useNavigate } from 'react-router-dom'
 import type { SyncRun } from '../api/inventory'
-import { ChevronDownIcon, CloudIcon } from '../components/icons'
 import { Button } from '../components/ui/Button'
 import { Menu, MenuItem, MenuLabel, MenuSeparator } from '../components/ui/Menu'
-import { StatusDot } from '../components/ui/StatusDot'
+import { Status } from '../components/ui/Status'
+import { StatusMark } from '../components/ui/StatusMark'
 import { useNow } from '../hooks/useNow'
-import { isRunInFlight, syncRunLabel } from '../lib/app-shell'
+import { syncReadout } from '../lib/app-shell'
 import { relativeTime } from '../lib/format'
 import { describeInterval, syncTriggerLabel } from '../lib/providers'
-import { statusMeta } from '../lib/status'
 
 const recentRunCount = 5
 
 type Props = {
   runs: SyncRun[]
+  /** Nothing has been loaded yet. */
+  loading: boolean
   unavailable: boolean
   /** The shell's automatic sync is discovering stale sources right now. */
   syncing: boolean
@@ -21,24 +22,18 @@ type Props = {
   syncIntervalMs: number
 }
 
-function headline(run: SyncRun | null, unavailable: boolean, syncing: boolean, now: number) {
-  if (syncing) return 'Syncing…'
-  if (!run) return unavailable ? 'Sync unavailable' : 'No sync yet'
-  if (isRunInFlight(run)) return syncRunLabel(run)
-  return `${syncRunLabel(run)} ${relativeTime(run.completedAt ?? run.queuedAt, now)}`
-}
-
 /**
- * The header's view of discovery: the latest run at a glance, and the last
- * few runs one click away. Each run opens its source, where it can be synced
- * again. Stale sources sync by themselves (useAutoSync), so the menu says how
- * often rather than offering a button for it.
+ * Discovery at a glance, and its last few runs one click away. Each run opens
+ * its source, where it can be synced again. Stale sources sync by themselves
+ * (useAutoSync), so the menu says how often rather than offering a button.
+ *
+ * It carries no live-region role: it refreshes on a timer and would talk over
+ * whatever the operator is doing.
  */
-export function SyncStatusMenu({ runs, unavailable, syncing, syncIntervalMs }: Props) {
+export function SyncStatusMenu({ runs, loading, unavailable, syncing, syncIntervalMs }: Props) {
   const navigate = useNavigate()
   const now = useNow()
-  const latest = runs[0] ?? null
-  const text = headline(latest, unavailable, syncing, now)
+  const readout = syncReadout(runs, { loading, unavailable, syncing }, now)
 
   return (
     <Menu
@@ -46,24 +41,23 @@ export function SyncStatusMenu({ runs, unavailable, syncing, syncIntervalMs }: P
       trigger={
         <Button
           variant="ghost"
-          size="sm"
           className="sync-menu-trigger"
-          aria-label={`Sync status: ${text}`}
+          data-tone={readout.tone}
+          aria-label={`Sync status: ${readout.text}`}
         >
-          <StatusDot
-            domain="run"
-            status={syncing ? 'running' : unavailable ? null : latest?.status}
-            size="sm"
-          />
-          <span className="sync-menu-trigger-label num">{text}</span>
-          <ChevronDownIcon className="sync-menu-chevron" aria-hidden="true" />
+          <StatusMark tone={readout.tone} inFlight={readout.inFlight} />
+          <span className="sync-menu-trigger-label num">{readout.text}</span>
         </Button>
       }
     >
       <MenuLabel>Recent sync runs</MenuLabel>
       {runs.length === 0 && (
-        <p className="sync-menu-empty">
-          {unavailable ? 'Sync activity could not be loaded.' : 'No source has synced yet.'}
+        <p className="sync-menu-note">
+          {unavailable
+            ? 'Sync activity could not be loaded.'
+            : loading
+              ? 'Loading sync activity.'
+              : 'No source has synced yet.'}
         </p>
       )}
       {runs.slice(0, recentRunCount).map((run) => (
@@ -71,24 +65,20 @@ export function SyncStatusMenu({ runs, unavailable, syncing, syncIntervalMs }: P
           key={run.id}
           onSelect={() => navigate(`/sources?source=${encodeURIComponent(run.sourceId)}`)}
         >
-          <StatusDot domain="run" status={run.status} size="sm" plain />
           <span className="sync-menu-run">
             <span className="sync-menu-run-name truncate">{run.sourceName}</span>
             <span className="sync-menu-run-meta num">
-              {statusMeta('run', run.status).label} · {syncTriggerLabel(run.trigger)} ·{' '}
-              {relativeTime(run.queuedAt, now)}
+              {syncTriggerLabel(run.trigger)}, {relativeTime(run.queuedAt, now)}
             </span>
           </span>
+          <Status domain="run" status={run.status} />
         </MenuItem>
       ))}
       <MenuSeparator />
-      <p className="sync-menu-cadence">
+      <p className="sync-menu-note">
         Sources sync automatically every {describeInterval(syncIntervalMs)}.
       </p>
-      <MenuItem onSelect={() => navigate('/sources')}>
-        <CloudIcon />
-        View cloud sources
-      </MenuItem>
+      <MenuItem onSelect={() => navigate('/sources')}>View cloud sources</MenuItem>
     </Menu>
   )
 }

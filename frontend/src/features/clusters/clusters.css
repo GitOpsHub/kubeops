@@ -1,156 +1,121 @@
-.cluster-stats {
-  display: grid;
-  gap: var(--space-3);
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-.provider-filter .segment-count {
-  color: var(--text-subtle);
-  font-variant-numeric: tabular-nums;
-}
-
-.provider-filter svg {
-  width: 16px;
-  height: 16px;
-}
-
-.cluster-global-search {
-  width: min(340px, 100%);
-}
-
-/* The scoped search qualifies the provider pick beside it, so it sits inline
-   and quieter than the page-level search in the header. */
-.cluster-toolbar {
-  align-items: center;
-}
-
-.cluster-scoped-search {
-  flex: 0 1 260px;
-}
-
-.cluster-scoped-search .input {
-  min-height: 32px;
-  background: var(--surface-sunken);
-  font-size: var(--text-xs);
-}
-
-.cluster-filter-bar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-3);
-  align-items: center;
-  padding: var(--space-2) var(--space-4);
-  background: var(--surface-sunken);
-  border-bottom: 1px solid var(--border);
-}
-
-.cluster-removed-switch {
-  margin-left: var(--space-1);
-  font-size: var(--text-xs);
-}
-
+.cluster-removed-switch,
 .cluster-reset {
-  margin-left: auto;
   font-size: var(--text-xs);
+}
+
+.clusters-behind {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  padding: var(--space-2) var(--inset);
+  color: var(--text-muted);
+  border-top: 1px solid var(--border);
+  font-size: var(--text-xs);
+}
+
+.clusters-list {
+  min-width: 0;
+  border-top: 1px solid var(--border);
 }
 
 .cluster-name {
-  display: flex;
-  gap: var(--space-3);
-  align-items: center;
-  max-width: 320px;
-  padding: 2px;
-  color: inherit;
-  text-align: left;
-  background: none;
-  border: 0;
-  border-radius: var(--radius-sm);
+  overflow-wrap: anywhere;
 }
 
-.cluster-name strong {
-  font-weight: 500;
-}
-
-.cluster-name:hover strong {
-  color: var(--accent);
-}
-
-.cluster-logo-stack {
-  position: relative;
-  flex: 0 0 auto;
-  width: 30px;
-  height: 30px;
-}
-
-.cluster-logo {
-  width: 28px;
-  height: 28px;
-}
-
-.cluster-logo-badge {
-  position: absolute;
-  right: -3px;
-  bottom: -3px;
-  width: 16px;
-  height: 16px;
-  padding: 1px;
-  background: var(--surface);
-  border-radius: var(--radius-xs);
-}
-
-.endpoint-tag {
-  margin-left: var(--space-1);
-  padding: 0 5px;
-  color: var(--text-muted);
-  background: var(--surface-sunken);
-  border-radius: var(--radius-xs);
-  font-style: normal;
-}
-
-.provider-cell {
+.cluster-provider {
   display: inline-flex;
-  gap: var(--space-2);
+  gap: 6px;
   align-items: center;
+  white-space: nowrap;
 }
 
-.provider-cell-logo {
-  width: 18px;
-  height: 18px;
+.cluster-provider svg {
+  width: 14px;
+  height: 14px;
 }
 
-.seen-stale {
+/* A mark beside text would otherwise set the cell's baseline. */
+.clusters-list td > :is(.status, .cluster-provider, .last-seen) {
+  vertical-align: top;
+}
+
+/* One line per cluster; a narrow window scrolls the table instead. */
+.clusters-list .data-table td {
+  white-space: nowrap;
+}
+
+/* Leaves room for "Reset filters", so filtering does not push the count onto a
+   second line. */
+@media not (max-width: 1280px) {
+  .clusters-page .toolbar-search {
+    flex-basis: 200px;
+  }
+
+  .clusters-page .toolbar-row,
+  .clusters-page .toolbar-filters {
+    column-gap: var(--space-2);
+  }
+}
+
+/* Location, access, the source's name and a version's build are all in the
+   drawer, one click away; here they would push the later columns out of view. */
+@media (max-width: 1280px) {
+  .clusters-list :is(.cluster-access-column, .cluster-source-name, .cluster-version-build) {
+    display: none;
+  }
+}
+
+@media (max-width: 960px) {
+  .clusters-list .cluster-location-column {
+    display: none;
+  }
+}
+
+.cluster-version {
+  white-space: nowrap;
+}
+
+.last-seen {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.last-seen.is-stale {
   color: var(--warn-fg);
 }
 
-.data-table tr.is-removed > td {
-  opacity: 0.6;
+.clusters-list .is-removed,
+.clusters-list .is-removed :is(th, .name-link) {
+  color: var(--text-muted);
+  font-weight: var(--weight-regular);
 }
 
-@media (max-width: 640px) {
-  .cluster-stats {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .cluster-stats > :last-child {
-    grid-column: 1 / -1;
-  }
-
-  .cluster-global-search,
-  .cluster-scoped-search {
-    flex: 1 1 100%;
-    width: 100%;
-  }
-
-  .cluster-reset {
-    margin-left: 0;
-  }
+.clusters-list .is-removed strong {
+  font-weight: var(--weight-regular);
 }
 
-/* Narrow screens scroll the table sideways rather than crushing the name. */
-.data-table th.col-cluster {
-  min-width: 240px;
+.cluster-list-row {
+  display: grid;
+  gap: 0 var(--space-3);
+  grid-template-columns: minmax(0, 1fr) auto;
 }
 
-.nowrap {
-  white-space: nowrap;
+.cluster-list-row > :nth-child(even) {
+  justify-self: end;
+}
+
+.cluster-list-name {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  min-width: 0;
+  font-size: var(--text-sm);
+}
+
+.cluster-trouble {
+  color: var(--tone-fg);
+  font-weight: var(--weight-semibold);
 }

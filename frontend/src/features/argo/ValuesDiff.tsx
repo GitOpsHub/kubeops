@@ -1,10 +1,12 @@
 import { useCallback } from 'react'
 import { getRevisionValues } from '../../api/argo'
+import { DiffView } from '../../components/ui/DiffView'
 import { ErrorState } from '../../components/ui/ErrorState'
 import { LoadingState } from '../../components/ui/LoadingState'
 import { usePolledResource } from '../../hooks/usePolledResource'
+import { plural } from '../../lib/format'
 import { shortSha } from './operation-phases'
-import { diffStats, unifiedValuesDiff } from './values-diff'
+import { diffStats, toDiffLines, unifiedValuesDiff } from './values-diff'
 import './argo.css'
 
 type Props = {
@@ -13,7 +15,7 @@ type Props = {
   toSha: string
   fromLabel?: string
   toLabel?: string
-  /** Accessible name for the diff region. */
+  /** Accessible name for the diff. */
   label: string
 }
 
@@ -47,50 +49,43 @@ export function ValuesDiff({ onboardingId, fromSha, toSha, fromLabel, toLabel, l
   }
 
   const { lines, hidden } = query.data
+  const range = `${fromLabel ?? shortSha(fromSha)} → ${toLabel ?? shortSha(toSha)}`
+  // A withheld file arrives empty. Diffing it would show the other commit's
+  // whole file as added or deleted, which is not what a rollback would do.
+  if (hidden === 'all') {
+    return (
+      <figure className="values-diff" aria-label={label}>
+        <figcaption className="values-diff-head">
+          <span className="mono">{range}</span>
+          <span role="note">
+            These versions cannot be compared here, because at least one could not be checked safely
+            for secrets
+          </span>
+        </figcaption>
+      </figure>
+    )
+  }
   const stats = diffStats(lines)
+  const unchanged = stats.added + stats.removed === 0
+  // A redacted value reads the same at both commits whether or not it changed,
+  // and the server drops comments, so an empty diff never proves the files equal.
+  const same =
+    hidden === null
+      ? 'No values changed; comments are not compared'
+      : 'No visible changes; hidden values may differ'
   return (
     <figure className="values-diff" aria-label={label}>
       <figcaption className="values-diff-head">
-        <span className="mono">
-          {fromLabel ?? shortSha(fromSha)} → {toLabel ?? shortSha(toSha)}
-        </span>
-        {stats.added + stats.removed === 0 ? (
-          <span className="values-diff-same">No changes to the values file</span>
-        ) : (
-          <span className="tabular">
-            <span className="values-diff-added">+{stats.added}</span>{' '}
-            <span className="values-diff-removed">−{stats.removed}</span>
-          </span>
-        )}
+        <span className="mono">{range}</span>
+        <span className="num">{unchanged ? same : `+${stats.added} −${stats.removed}`}</span>
         {hidden !== null && (
-          <span className="values-diff-same" role="note">
-            {hidden === 'all'
-              ? 'Values that are not valid YAML are hidden'
-              : `${hidden} secret-looking ${hidden === 1 ? 'value is' : 'values are'} hidden`}
+          <span role="note">
+            {`${plural(hidden, 'secret-looking value')} ${hidden === 1 ? 'is' : 'are'} hidden`}
+            {!unchanged && ' and may differ'}
           </span>
         )}
       </figcaption>
-      {lines.length > 0 && (
-        <pre className="values-diff-code">
-          {lines.map((line, index) =>
-            line.kind === 'gap' ? (
-              <span key={index} className="values-diff-line values-diff-line--gap">
-                ⋯ {line.count} unchanged {line.count === 1 ? 'line' : 'lines'}
-              </span>
-            ) : (
-              <span key={index} className={`values-diff-line values-diff-line--${line.kind}`}>
-                <span className="values-diff-sign" aria-hidden="true">
-                  {line.kind === 'added' ? '+' : line.kind === 'removed' ? '−' : ' '}
-                </span>
-                {line.kind !== 'same' && (
-                  <span className="sr-only">{line.kind === 'added' ? 'Added: ' : 'Removed: '}</span>
-                )}
-                {line.text || ' '}
-              </span>
-            ),
-          )}
-        </pre>
-      )}
+      {lines.length > 0 && <DiffView lines={toDiffLines(lines)} label={`${label}, lines`} />}
     </figure>
   )
 }

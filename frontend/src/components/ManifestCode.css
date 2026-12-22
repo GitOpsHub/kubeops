@@ -1,6 +1,7 @@
-/* Code panes: live YAML. Dark in both themes, like a terminal. */
+/* Code panes: live YAML, on the theme's own code surface. */
 
 .code-pane {
+  position: relative;
   width: 100%;
   margin: 0;
   padding: var(--space-4) var(--space-5);
@@ -11,25 +12,12 @@
   font-size: var(--text-2xs);
   line-height: 1.65;
   tab-size: 2;
-}
-
-.code-pane {
   height: 100%;
   white-space: pre;
 }
 
-.code-pane-state {
-  display: grid;
-  gap: var(--space-2);
-  align-content: start;
-  height: 100%;
-  padding: var(--space-5);
-  color: var(--text-muted);
-  background: var(--surface-sunken);
-}
-
-.code-pane-state--error {
-  color: var(--err);
+.code-pane:focus-visible {
+  outline-offset: -2px;
 }
 
 /* Manifest code view ------------------------------------------------------- */
@@ -54,7 +42,6 @@
 
 .manifest-code-meta {
   color: var(--code-muted);
-  font-family: var(--font-mono);
   font-size: var(--text-2xs);
   font-variant-numeric: tabular-nums;
 }
@@ -65,8 +52,6 @@
   align-items: center;
 }
 
-/* The bar sits on the always-dark code surface, so its controls take the
-   code palette rather than the page's. */
 .manifest-code-tool,
 .manifest-code .manifest-code-copy {
   display: inline-grid;
@@ -117,7 +102,7 @@
 
 .code-line {
   display: grid;
-  grid-template-columns: var(--gutter, 4ch) minmax(0, 1fr);
+  grid-template-columns: var(--line-gutter, 4ch) minmax(0, 1fr);
   column-gap: var(--space-4);
 }
 
@@ -128,7 +113,6 @@
 .code-ln {
   color: var(--code-muted);
   text-align: right;
-  opacity: 0.7;
   font-variant-numeric: tabular-nums;
   user-select: none;
 }

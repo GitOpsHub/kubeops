@@ -1,6 +1,5 @@
+import { useId } from 'react'
 import type { ApplicationOnboarding } from '../../api/onboarding'
-import { DeploymentTargetLogo } from '../../components/DeploymentTargetLogo'
-import { CheckIcon } from '../../components/icons'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { plural } from '../../lib/format'
 
@@ -20,13 +19,14 @@ type Props = {
  * puts on deleting an application — so the destructive click is deliberate.
  */
 export function OffboardDialog({ record, open, submitting, error, onClose, onConfirm }: Props) {
+  const scopeId = useId()
   return (
     <ConfirmDialog
       open={open}
       onOpenChange={(next) => !next && onClose()}
       size="md"
       danger
-      kicker="Destructive action"
+      kicker={`${record.environment}, ${record.region}`}
       title={`Offboard ${record.name}?`}
       description={
         <>
@@ -41,23 +41,19 @@ export function OffboardDialog({ record, open, submitting, error, onClose, onCon
       error={error}
       onConfirm={onConfirm}
     >
-      <section className="offboard-scope">
-        <p className="kicker">Removed from {plural(record.targets.length, 'cluster')}</p>
+      <section className="offboard-scope" aria-labelledby={scopeId}>
+        <h3 id={scopeId}>Removed from {plural(record.targets.length, 'cluster')}</h3>
         <ul>
           {record.targets.map((target) => (
             <li key={target.id}>
-              <DeploymentTargetLogo target={target} />
-              <span>{target.clusterName}</span>
-              <small className="mono">{target.region}</small>
+              {target.clusterName} <span className="subtle">{target.region}</span>
             </li>
           ))}
         </ul>
       </section>
 
-      <p className="offboard-kept">
-        <CheckIcon />
-        The GitHub repository and its values will remain available, so the application can be
-        onboarded again.
+      <p>
+        The GitHub repository and its values are kept, so the application can be onboarded again.
       </p>
     </ConfirmDialog>
   )

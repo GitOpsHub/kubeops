@@ -102,15 +102,15 @@ describe.each(['light', 'dark'] as const)('accessibility in the %s theme', (them
   })
 
   it('clusters', async () => {
-    await open('/clusters', () => screen.findByRole('button', { name: /prod-eu/ }))
+    await open('/clusters', () => screen.findByRole('link', { name: 'prod-eu' }))
     await expectNoViolations('/clusters')
   })
 
   it('cluster detail sheet', async () => {
-    await open('/clusters', () => screen.findByRole('button', { name: /prod-eu/ }))
-    await userEvent.setup().click(screen.getByRole('button', { name: /prod-eu/ }))
+    await open('/clusters', () => screen.findByRole('link', { name: 'prod-eu' }))
+    await userEvent.setup().click(screen.getByRole('link', { name: 'prod-eu' }))
     await screen.findByRole('dialog')
-    await screen.findByText(/Open this cluster in Argo CD|Argo CD access is unavailable/)
+    await screen.findByText(/Open in Argo CD|Argo CD access is unavailable/)
     await expectNoViolations('/clusters sheet')
   })
 
@@ -162,13 +162,12 @@ describe.each(['light', 'dark'] as const)('accessibility in the %s theme', (them
 
   it('application detail, every tab', async () => {
     await open('/applications/onboarding-1', () =>
-      screen.findByRole('region', { name: 'Sync in progress' }),
+      screen.findByRole('button', { name: /^Syncing prod-us-east/ }),
     )
     const user = userEvent.setup()
     const tabs: Record<string, () => Promise<unknown>> = {
-      'Kubernetes resources': () =>
-        screen.findByRole('button', { name: 'Actions for Deployment payments-api' }),
-      Sync: () => screen.findByRole('heading', { name: 'Sync operation on prod-us-east' }),
+      Resources: () => screen.findByRole('button', { name: 'Actions for Deployment payments-api' }),
+      Sync: () => screen.findByRole('heading', { name: 'Sync on prod-us-east' }),
       Logs: () => screen.findByText('GET /health 200'),
       Events: () => screen.findByText(/BackOff/),
       History: () => screen.findByRole('list', { name: 'Values revisions' }),
@@ -176,7 +175,7 @@ describe.each(['light', 'dark'] as const)('accessibility in the %s theme', (them
       Timeline: () => screen.findByText('Onboarded'),
     }
     for (const [tab, ready] of Object.entries(tabs)) {
-      await user.click(screen.getByRole('tab', { name: tab }))
+      await user.click(screen.getByRole('tab', { name: new RegExp(`^${tab}`) }))
       await ready()
       await expectNoViolations(`detail: ${tab}`)
     }

@@ -119,7 +119,7 @@ describe('RevisionHistory', () => {
     )
 
     const onboard = revision('Onboard payments-api')
-    expect(within(onboard).getByText('Was on prod-us-east')).toBeInTheDocument()
+    expect(within(onboard).getByText(/^Deployed/)).toBeInTheDocument()
 
     await user.click(within(bump).getByRole('button', { name: 'View diff for bbb2222' }))
     const diff = await within(bump).findByRole('figure', {
@@ -155,6 +155,49 @@ describe('RevisionHistory', () => {
     expect(diff).toHaveTextContent('Removed: apiKey: <redacted>')
     expect(diff).toHaveTextContent('password: <redacted>')
     expect(diff).toHaveTextContent('+1 −2')
+  })
+
+  it('does not call a rollback a no-op when only hidden values could differ', async () => {
+    const redacted = 'password: <redacted>\n'
+    setup({
+      revisionValues: { ...values, ccc3333aaaa0000: redacted, aaa1111aaaa0000: redacted },
+      revisionRedactedKeys: { ccc3333aaaa0000: ['password'], aaa1111aaaa0000: ['password'] },
+    })
+    renderApp('/applications/onboarding-1?tab=history')
+    const user = userEvent.setup()
+
+    await screen.findByRole('list', { name: 'Values revisions' })
+    await user.click(
+      within(revision('Onboard payments-api')).getByRole('button', {
+        name: 'Roll back to aaa1111',
+      }),
+    )
+    const preview = await screen.findByRole('figure', {
+      name: 'Values changes from rolling back to aaa1111',
+    })
+    expect(preview).toHaveTextContent('No visible changes; hidden values may differ')
+    expect(preview).not.toHaveTextContent('No values changed')
+  })
+
+  it('does not draw a withheld file as if the rollback deleted everything', async () => {
+    setup({
+      revisionValues: { ...values, aaa1111aaaa0000: '' },
+      revisionRedactedKeys: { aaa1111aaaa0000: ['*'] },
+    })
+    renderApp('/applications/onboarding-1?tab=history')
+    const user = userEvent.setup()
+
+    await screen.findByRole('list', { name: 'Values revisions' })
+    await user.click(
+      within(revision('Onboard payments-api')).getByRole('button', {
+        name: 'Roll back to aaa1111',
+      }),
+    )
+    const preview = await screen.findByRole('figure', {
+      name: 'Values changes from rolling back to aaa1111',
+    })
+    expect(within(preview).getByRole('note')).toHaveTextContent('cannot be compared')
+    expect(preview).not.toHaveTextContent('Removed')
   })
 
   it('rolls back through Git after the diff is reviewed and the name typed', async () => {

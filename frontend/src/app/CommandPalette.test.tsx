@@ -60,7 +60,7 @@ describe('command palette', () => {
     const user = userEvent.setup()
     renderApp()
 
-    const trigger = screen.getByRole('button', { name: 'Search…' })
+    const trigger = screen.getByRole('button', { name: 'Find an application, cluster or action' })
     await user.click(trigger)
     await palette()
     await user.keyboard('{Escape}')
@@ -97,14 +97,17 @@ describe('command palette', () => {
     await user.type(paletteInput(), 'payments')
 
     const applications = await within(dialog).findByRole('group', { name: 'Applications' })
-    await user.click(within(applications).getByRole('option', { name: /payments-api/ }))
+    // Its environments and its type, never its namespaces.
+    await user.click(
+      within(applications).getByRole('option', { name: 'payments-api prod Application' }),
+    )
 
     expect(
       await screen.findByRole('heading', { name: 'payments-api', level: 1 }),
     ).toBeInTheDocument()
   })
 
-  it('searches clusters on the server and opens the cluster list', async () => {
+  it('searches clusters on the server and opens the one chosen', async () => {
     const { fetchMock } = mockAPI({
       clusters: [buildCluster('active'), buildCluster('active', { id: 'c2', name: 'staging-eu' })],
     })
@@ -122,7 +125,7 @@ describe('command palette', () => {
     ).toBe(true)
 
     await user.click(within(clusters).getByRole('option', { name: /staging-eu/ }))
-    expect(await screen.findByRole('heading', { name: 'Clusters', level: 1 })).toBeInTheDocument()
+    expect(await screen.findByRole('dialog', { name: 'staging-eu' })).toBeInTheDocument()
   })
 
   it('says so when nothing matches', async () => {
@@ -162,9 +165,10 @@ describe('command palette', () => {
 
     expect(await screen.findByText('Sync queued for 3 of 3 cloud sources.')).toBeInTheDocument()
     expect(state.syncedSources).toEqual(['aws-platform', 'gcp-platform', 'azure-platform'])
-    // The shell's heartbeat picks up the queued run without waiting for its poll.
-    const sidebar = screen.getByRole('complementary', { name: 'Sidebar' })
-    expect(await within(sidebar).findByText('Sync queued')).toBeInTheDocument()
+    // The shell's readout picks up the queued runs without waiting for its poll.
+    expect(
+      await screen.findByRole('button', { name: 'Sync status: Syncing sources' }),
+    ).toBeInTheDocument()
   })
 
   it('has no accessibility violations while open', async () => {

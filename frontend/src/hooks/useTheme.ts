@@ -66,6 +66,12 @@ export function useTheme() {
 
   useEffect(() => {
     document.documentElement.dataset.theme = resolved
+    // The browser's own chrome follows the chosen theme, not the system's. The
+    // body's colour is read back so the token sheet stays the only source.
+    const surface = getComputedStyle(document.body).backgroundColor
+    for (const meta of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')) {
+      meta.content = surface
+    }
   }, [resolved])
 
   const setPreference = useCallback((next: ThemePreference) => writePreference(next), [])

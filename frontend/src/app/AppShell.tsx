@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { Fragment, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import { getSyncRuns } from '../api/inventory'
 import { Dialog, DialogTitle } from '../components/ui/Dialog'
@@ -6,6 +6,7 @@ import { useAutoSync } from '../hooks/useAutoSync'
 import { useHotkey } from '../hooks/useHotkey'
 import { useMediaQuery } from '../hooks/useMediaQuery'
 import { usePolledResource } from '../hooks/usePolledResource'
+import { useRouteFocus } from '../hooks/useRouteFocus'
 import { useStoredPreference } from '../hooks/useStoredPreference'
 import type { ApplicationTopbarState, AppShellContext } from '../lib/app-shell'
 import { maxWidth } from '../lib/breakpoints'
@@ -46,12 +47,12 @@ export function AppShell() {
   const loadRuns = useCallback((signal: AbortSignal) => getSyncRuns(signal), [])
   const runs = usePolledResource(loadRuns, { intervalMs: syncPollMs })
   const recentRuns = runs.data ?? []
-  const latestRun = recentRuns[0] ?? null
   const syncUnavailable = Boolean(runs.error)
   const autoSync = useAutoSync(runs.reload)
 
   // A route change always lands with the drawer closed.
   useEffect(() => setDrawerOpen(false), [pathname])
+  const mainRef = useRouteFocus(routeIdFor(pathname))
 
   const outletContext = useMemo<AppShellContext>(
     () => ({
@@ -72,13 +73,7 @@ export function AppShell() {
       </a>
 
       <aside className="sidebar" aria-label="Sidebar">
-        <SidebarContent
-          collapsed={collapsed}
-          onToggleCollapsed={toggleCollapsed}
-          latestRun={latestRun}
-          syncing={autoSync.syncing}
-          syncUnavailable={syncUnavailable}
-        />
+        <SidebarContent collapsed={collapsed} onToggleCollapsed={toggleCollapsed} />
       </aside>
 
       {/* Below the sidebar breakpoint the same content opens as a drawer. */}
@@ -90,13 +85,7 @@ export function AppShell() {
         describedBy={false}
       >
         <DialogTitle className="sr-only">Navigation</DialogTitle>
-        <SidebarContent
-          collapsed={false}
-          onNavigate={() => setDrawerOpen(false)}
-          latestRun={latestRun}
-          syncing={autoSync.syncing}
-          syncUnavailable={syncUnavailable}
-        />
+        <SidebarContent collapsed={false} onNavigate={() => setDrawerOpen(false)} />
       </Dialog>
 
       <CommandPalette
@@ -109,21 +98,21 @@ export function AppShell() {
         <AppHeader
           applicationName={applicationTopbar?.name}
           runs={recentRuns}
+          runsLoading={runs.loading}
           syncing={autoSync.syncing}
           syncIntervalMs={autoSync.intervalMs}
           syncUnavailable={syncUnavailable}
           onOpenNavigation={() => setDrawerOpen(true)}
           onOpenCommandPalette={() => setPaletteOpen(true)}
         />
-        <main className="app-content" id="main" tabIndex={-1}>
+        <main className="app-content" id="main" tabIndex={-1} ref={mainRef}>
           <ErrorBoundary resetKey={pathname}>
             <Suspense fallback={<RouteFallback />}>
               {/* Keyed on the route pattern, not the pathname: moving between
-                  two applications keeps the page mounted and does not replay
-                  the entrance. */}
-              <div className="route-enter" key={routeIdFor(pathname)}>
+                  two applications keeps the page mounted. */}
+              <Fragment key={routeIdFor(pathname)}>
                 <Outlet context={outletContext} />
-              </div>
+              </Fragment>
             </Suspense>
           </ErrorBoundary>
         </main>

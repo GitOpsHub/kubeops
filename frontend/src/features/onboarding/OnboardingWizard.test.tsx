@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { axe } from 'vitest-axe'
@@ -36,10 +36,9 @@ async function openWizard() {
   return user
 }
 
-/** Names the app, keeps the default scope, and stops on the Targets step. */
+/** Names the app, keeps the default environment and region, and stops on the Targets step. */
 async function reachTargets(user: User) {
   await user.type(screen.getByLabelText('Application name'), 'payments-api')
-  await next(user)
   await next(user)
   await screen.findByRole('heading', { name: 'Pick target clusters' })
 }
@@ -56,24 +55,22 @@ describe('onboarding wizard targets', () => {
 
     await screen.findByRole('checkbox', { name: 'Select prod-use1' })
     expect(clusterCheckboxes()).toEqual(['Select prod-use1'])
-    expect(screen.getByText('1 of 3 clusters in us-east-1')).toBeInTheDocument()
+    expect(await screen.findByText('1 of 3 clusters in us-east-1')).toBeInTheDocument()
 
     await user.click(screen.getByRole('switch', { name: 'Show all clusters' }))
     expect(clusterCheckboxes()).toEqual(['Select prod-use1', 'Select prod-use2', 'Select aks-prod'])
-    // Grouped by provider, EKS before AKS.
+    // Ordered by provider, EKS before AKS, each row naming its own.
     const table = screen.getByRole('table', { name: 'Target clusters' })
-    const groups = within(table)
-      .getAllByRole('columnheader')
-      .filter((cell) => cell.getAttribute('scope') === 'colgroup')
-      .map((cell) => cell.textContent)
-    expect(groups[0]).toMatch(/^EKS/)
-    expect(groups[1]).toMatch(/^AKS/)
+    const rows = within(table).getAllByRole('row').slice(1)
+    expect(rows[0]).toHaveTextContent('EKS')
+    expect(rows[1]).toHaveTextContent('EKS')
+    expect(rows[2]).toHaveTextContent('AKS, Azure Platform')
 
     await user.type(screen.getByRole('searchbox', { name: 'Search clusters' }), 'aks')
     expect(clusterCheckboxes()).toEqual(['Select aks-prod'])
   })
 
-  it('follows a region change back on the Scope step, zones included', async () => {
+  it('follows a region change back on the Application step, zones included', async () => {
     mockAPI({ clusters })
     const user = await openWizard()
     await reachTargets(user)
@@ -88,7 +85,7 @@ describe('onboarding wizard targets', () => {
     expect(clusterCheckboxes()).toEqual(['Select prod-use2'])
     // The earlier pick stays selected even though the filter hides it.
     expect(screen.getByText('1 selected')).toBeInTheDocument()
-    expect(screen.getByText('(1 not shown)')).toBeInTheDocument()
+    expect(screen.getByText('1 selected cluster is not shown')).toBeInTheDocument()
   })
 
   it('offers every region when the chosen one has no clusters', async () => {
@@ -124,9 +121,11 @@ describe('onboarding wizard validation', () => {
     await user.clear(name)
     await user.type(name, 'payments-api')
     await next(user)
-    const heading = await screen.findByRole('heading', { name: 'Choose where it belongs' })
+    const heading = await screen.findByRole('heading', { name: 'Pick target clusters' })
     expect(heading).toHaveFocus()
-    expect(screen.getByText('Step 2 of 5')).toBeInTheDocument()
+    const steps = within(screen.getByRole('list', { name: 'Progress' })).getAllByRole('listitem')
+    expect(steps).toHaveLength(4)
+    expect(steps[1]).toHaveAttribute('aria-current', 'step')
   })
 
   it('checks the region override as YAML before review', async () => {
@@ -137,7 +136,7 @@ describe('onboarding wizard validation', () => {
     await next(user)
 
     const editor = screen.getByLabelText('us-east-1 values override')
-    expect(screen.getByText('Empty — the chart defaults apply unchanged.')).toBeInTheDocument()
+    expect(screen.getByText('Empty: the chart defaults apply unchanged.')).toBeInTheDocument()
     await user.type(editor, '- one')
     expect(editor).toHaveAttribute('aria-invalid', 'true')
     expect(
@@ -148,10 +147,12 @@ describe('onboarding wizard validation', () => {
 
     await user.clear(editor)
     await user.type(editor, 'replicaCount: 3')
-    expect(screen.getByText(/Valid YAML mapping · 1 top-level key/)).toBeInTheDocument()
+    expect(screen.getByText('Valid YAML, 1 top-level key')).toBeInTheDocument()
     await next(user)
     expect(await screen.findByRole('heading', { name: 'Review and onboard' })).toBeInTheDocument()
-    expect(screen.getByText('Chart defaults + 1 region override (us-east-1)')).toBeInTheDocument()
+    expect(
+      screen.getByText('Chart defaults, with your overrides for us-east-1'),
+    ).toBeInTheDocument()
   })
 
   it('returns to a completed step from the progress rail', async () => {
@@ -163,6 +164,46 @@ describe('onboarding wizard validation', () => {
     await user.click(within(progress).getByRole('button', { name: /Application/ }))
     expect(await screen.findByRole('heading', { name: 'Name the application' })).toHaveFocus()
     expect(screen.getByLabelText('Application name')).toHaveValue('payments-api')
+  })
+})
+
+describe('onboarding release plan', () => {
+  it('fills in as the form is answered', async () => {
+    mockAPI({ clusters })
+    const user = await openWizard()
+    const plan = await screen.findByRole('list', { name: 'Release plan' })
+    // The kinds come from the chart, so they are known before the name is.
+    expect(await within(plan).findByText('Deployment')).toBeInTheDocument()
+    expect(within(plan).getAllByText('after you name it')).toHaveLength(2)
+
+    await user.type(screen.getByLabelText('Application name'), 'payments-api')
+    expect(within(plan).getByRole('link', { name: 'GitOpsHub/payments-api' })).toHaveAttribute(
+      'href',
+      'https://github.com/GitOpsHub/payments-api',
+    )
+    expect(within(plan).getByText('payments-api-dev-us-east-1-deployment')).toBeInTheDocument()
+    expect(within(plan).queryByText('after you name it')).not.toBeInTheDocument()
+
+    await next(user)
+    expect(within(plan).getByText('after you pick targets')).toBeInTheDocument()
+    await user.click(await screen.findByRole('checkbox', { name: 'Select prod-use1' }))
+    expect(within(plan).getByText('prod-use1')).toBeInTheDocument()
+  })
+
+  it('says what will happen, in a sentence, before it happens', async () => {
+    mockAPI({ clusters })
+    const user = await openWizard()
+    await user.selectOptions(screen.getByLabelText('Environment'), 'prod')
+    await reachTargets(user)
+    await user.click(await screen.findByRole('checkbox'))
+    await next(user)
+    await next(user)
+
+    expect(
+      await screen.findByText('Creates payments-api in prod, us-east-1, on 1 cluster.'),
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Edit targets' }))
+    expect(await screen.findByRole('heading', { name: 'Pick target clusters' })).toHaveFocus()
   })
 })
 
@@ -209,6 +250,19 @@ describe('onboarding wizard draft', () => {
     expect(screen.getByRole('heading', { name: 'Name the application' })).toBeInTheDocument()
     expect(screen.getByLabelText('Application name')).toHaveValue('')
     expect(window.sessionStorage.getItem(draftStorageKey)).toBeNull()
+  })
+
+  it('opens a draft left on the former Scope step at Application', async () => {
+    window.sessionStorage.setItem(
+      draftStorageKey,
+      JSON.stringify({ name: 'orders-api', environment: 'qa', region: 'us-east-2', step: 'scope' }),
+    )
+    mockAPI()
+    await openWizard()
+
+    expect(screen.getByLabelText('Application name')).toHaveValue('orders-api')
+    expect(screen.getByLabelText('Environment')).toHaveValue('qa')
+    expect(screen.getByLabelText('Region')).toHaveValue('us-east-2')
   })
 
   it('never keeps typed values in session storage', async () => {
@@ -261,6 +315,69 @@ describe('onboarding wizard draft', () => {
     })
   })
 
+  it('asks again for an override a reload lost instead of dropping it', async () => {
+    const { fetchMock } = mockAPI()
+    const user = await openWizard()
+    await reachTargets(user)
+    await user.click(await screen.findByRole('checkbox'))
+    await next(user)
+    await user.type(screen.getByLabelText('us-east-1 values override'), 'replicaCount: 3')
+    await next(user)
+    expect(
+      screen.getByText('Chart defaults, with your overrides for us-east-1'),
+    ).toBeInTheDocument()
+
+    // Twice: the note has to outlive a second reload too.
+    for (let reload = 0; reload < 2; reload += 1) {
+      cleanup()
+      renderApp('/applications/new')
+      expect(await screen.findByRole('heading', { name: 'Adjust values' })).toBeInTheDocument()
+      expect(
+        screen.getByText(/except the values override for us-east-1\. Overrides are not saved/),
+      ).toBeInTheDocument()
+      expect(window.sessionStorage.getItem(draftStorageKey)).not.toContain('replicaCount')
+    }
+
+    // It cannot be stepped over by accident.
+    await next(user)
+    const editor = screen.getByLabelText('us-east-1 values override')
+    expect(editor).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByRole('heading', { name: 'Adjust values' })).toBeInTheDocument()
+
+    await user.type(editor, 'replicaCount: 4')
+    await next(user)
+    await user.click(await screen.findByRole('button', { name: 'Onboard to 1 cluster' }))
+    expect(await screen.findByText('payments-api onboarding started')).toBeInTheDocument()
+    const body = fetchMock.mock.calls.find(
+      ([request, init]) =>
+        init?.method === 'POST' && String(request).endsWith('/application-onboardings'),
+    )?.[1]?.body
+    expect(JSON.parse(String(body)).regionValues).toEqual({ 'us-east-1': 'replicaCount: 4' })
+  })
+
+  it('goes on with the chart defaults only when told to', async () => {
+    window.sessionStorage.setItem(
+      draftStorageKey,
+      JSON.stringify({
+        name: 'orders-api',
+        environment: 'dev',
+        region: 'us-east-1',
+        clusterIds: ['cluster-1'],
+        // As an older build stored it, text and all.
+        regionValues: { 'us-east-1': 'apiToken: hunter2' },
+        step: 'review',
+      }),
+    )
+    mockAPI()
+    const user = await openWizard()
+
+    expect(screen.getByRole('heading', { name: 'Adjust values' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Use the chart defaults' }))
+    expect(screen.queryByText(/except the values override/)).not.toBeInTheDocument()
+    await next(user)
+    expect(await screen.findByText('Chart defaults, unchanged')).toBeInTheDocument()
+  })
+
   it('saves progress as the operator types and clears it once onboarded', async () => {
     mockAPI()
     const user = await openWizard()
@@ -273,7 +390,7 @@ describe('onboarding wizard draft', () => {
     await user.click(await screen.findByRole('checkbox'))
     await next(user)
     await next(user)
-    await user.click(screen.getByRole('button', { name: 'Onboard' }))
+    await user.click(screen.getByRole('button', { name: 'Onboard to 1 cluster' }))
 
     expect(await screen.findByText('payments-api onboarding started')).toBeInTheDocument()
     expect(window.sessionStorage.getItem(draftStorageKey)).toBeNull()
@@ -293,7 +410,7 @@ describe('onboarding wizard server errors', () => {
     await user.click(await screen.findByRole('checkbox'))
     await next(user)
     await next(user)
-    await user.click(screen.getByRole('button', { name: 'Onboard' }))
+    await user.click(screen.getByRole('button', { name: 'Onboard to 1 cluster' }))
     return user
   }
 

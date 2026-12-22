@@ -1,100 +1,162 @@
 import { useState } from 'react'
 import { isLoggableKind } from '../../api/argo'
 import type { ResourceNode } from '../../api/onboarding'
-import { KubernetesResourceIcon } from '../../components/KubernetesResourceIcon'
-import { StatusBadge } from '../../components/ui/Badge'
+import { MoreIcon } from '../../components/icons'
 import { Button } from '../../components/ui/Button'
 import { DataTable, type Column } from '../../components/ui/DataTable'
+import { Status } from '../../components/ui/Status'
+import { useMediaQuery } from '../../hooks/useMediaQuery'
+import { maxWidth } from '../../lib/breakpoints'
 import { age } from '../../lib/format'
-import {
-  resourceSyncLabel,
-  sortResources,
-  type SortColumn,
-  type SortDirection,
-} from '../../lib/resource-graph'
+import { sortResources, type SortColumn, type SortDirection } from '../../lib/resource-graph'
+import { statusMeta } from '../../lib/status'
+import { ResourceMenu, type ResourceActions } from './ResourceMenu'
+import { compareResourceTrouble, isDrifted, isUnhealthy, troubleReason } from './resource-trouble'
+import './resources.css'
 
 type Props = {
   nodes: ResourceNode[]
-  onSelect: (node: ResourceNode) => void
-  onDelete: (node: ResourceNode) => void
-  /** Opens logs; offered only on kinds that have them (pods and workloads). */
-  onLogs?: (node: ResourceNode) => void
+  actions: ResourceActions
+}
+
+function Health({ node }: { node: ResourceNode }) {
+  if (!node.healthStatus || node.healthStatus === 'Unknown') {
+    return <span className="subtle">Not reported</span>
+  }
+  return <Status domain="health" status={node.healthStatus} />
+}
+
+/** Argo CD gave no reason, so the health column already says it all. */
+function repeatsHealth(node: ResourceNode) {
+  return troubleReason(node) === statusMeta('health', node.healthStatus).label
 }
 
 /**
- * The flat view of the same resources. Sorting and filtering are what this
- * buys over the graph — finding one pod among ninety — so hierarchy is
- * deliberately dropped here rather than half-represented. Rows open the YAML
- * on click, Enter, or Space.
+ * The flat view of the same resources: finding one pod among ninety. It opens
+ * with trouble first, until a column is chosen to sort by.
  */
-export function ResourceTable({ nodes, onSelect, onDelete, onLogs }: Props) {
-  const [column, setColumn] = useState<SortColumn>('kind')
-  const [direction, setDirection] = useState<SortDirection>('asc')
-  const [kind, setKind] = useState('')
-
-  const kinds = [...new Set(nodes.map((node) => node.kind))].sort()
-  const filtered = kind ? nodes.filter((node) => node.kind === kind) : nodes
-  const sorted = sortResources(filtered, column, direction)
+export function ResourceTable({ nodes, actions }: Props) {
+  const [sort, setSort] = useState<{ column: SortColumn; direction: SortDirection } | null>(null)
+  const sorted = sort
+    ? sortResources(nodes, sort.column, sort.direction)
+    : [...nodes].sort(compareResourceTrouble)
+  const uniform = new Set(nodes.map((node) => node.namespace)).size <= 1
+  // What identifies a resource moves under its name as the width runs out, so
+  // the row's actions stay in view instead of scrolling away.
+  const kindBelow = useMediaQuery(maxWidth('md'))
+  const namespaceBelow = useMediaQuery(maxWidth('lg')) && !uniform
+  const below = (node: ResourceNode) =>
+    [kindBelow && node.kind, namespaceBelow && (node.namespace || 'Cluster-wide')]
+      .filter(Boolean)
+      .join(', ')
 
   function toggleSort(next: string) {
-    if (next === column) {
-      setDirection((current) => (current === 'asc' ? 'desc' : 'asc'))
-      return
-    }
-    setColumn(next as SortColumn)
-    setDirection('asc')
+    setSort((current) => ({
+      column: next as SortColumn,
+      direction: current?.column === next && current.direction === 'asc' ? 'desc' : 'asc',
+    }))
   }
 
+  const name = (node: ResourceNode) => (
+    <button
+      type="button"
+      className="resource-name"
+      title={node.name}
+      aria-label={`${node.kind} ${node.name}`}
+      onClick={(event) => {
+        event.stopPropagation()
+        actions.onManifest(node)
+      }}
+    >
+      {node.name}
+    </button>
+  )
+  const rowActions = (node: ResourceNode) => (
+    // The row opens the manifest, so a click here must not also reach it.
+    <span className="resource-row-actions" onClick={(event) => event.stopPropagation()}>
+      {isLoggableKind(node.kind) && (
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-label={`Logs for ${node.kind} ${node.name}`}
+          onClick={() => actions.onLogs(node)}
+        >
+          Logs
+        </Button>
+      )}
+      <ResourceMenu
+        node={node}
+        actions={actions}
+        withLogs={false}
+        trigger={
+          <Button
+            size="sm"
+            variant="ghost"
+            iconOnly
+            aria-label={`Actions for ${node.kind} ${node.name}`}
+          >
+            <MoreIcon />
+          </Button>
+        }
+      />
+    </span>
+  )
+
   const columns: Column<ResourceNode>[] = [
-    {
-      id: 'kind',
-      header: 'Kind',
-      sortable: true,
-      cell: (node) => (
-        <span className="resource-kind">
-          <KubernetesResourceIcon kind={node.kind} className="resource-kind-icon" />
-          {node.kind}
-        </span>
-      ),
-    },
+    ...(kindBelow
+      ? []
+      : [
+          {
+            id: 'kind',
+            header: 'Kind',
+            sortable: true,
+            className: 'cell-muted',
+            cell: (node: ResourceNode) => node.kind,
+          },
+        ]),
     {
       id: 'name',
       header: 'Name',
       sortable: true,
+      rowHeader: true,
+      minWidth: 200,
       cell: (node) => (
-        <span className="mono resource-name" title={node.name}>
-          {node.name}
+        <span className="cell-stack">
+          {name(node)}
+          {below(node) && <small>{below(node)}</small>}
+          {isUnhealthy(node) && !repeatsHealth(node) && (
+            <small className="resource-reason">{troubleReason(node)}</small>
+          )}
         </span>
       ),
     },
-    {
-      id: 'namespace',
-      header: 'Namespace',
-      sortable: true,
-      className: 'mono cell-muted',
-      cell: (node) => node.namespace || '—',
-    },
+    ...(uniform || namespaceBelow
+      ? []
+      : [
+          {
+            id: 'namespace',
+            header: 'Namespace',
+            sortable: true,
+            className: 'cell-muted',
+            cell: (node: ResourceNode) => node.namespace || 'Cluster-wide',
+          },
+        ]),
     {
       id: 'healthStatus',
       header: 'Health',
       sortable: true,
-      cell: (node) =>
-        node.healthStatus && node.healthStatus !== 'Unknown' ? (
-          <StatusBadge domain="health" status={node.healthStatus} />
-        ) : (
-          <span className="subtle">—</span>
-        ),
+      cell: (node) => <Health node={node} />,
     },
     {
       id: 'syncStatus',
       header: 'Sync',
       sortable: true,
-      // Pods and other owned objects are not tracked for sync; a dash says so.
       cell: (node) =>
         node.syncStatus ? (
-          <StatusBadge domain="sync" status={node.syncStatus} label={resourceSyncLabel(node)} />
+          <Status domain="sync" status={node.syncStatus} />
         ) : (
-          <span className="subtle">—</span>
+          // Pods and other owned objects are not in Git, so not compared with it.
+          <span className="subtle">Not tracked</span>
         ),
     },
     {
@@ -102,7 +164,7 @@ export function ResourceTable({ nodes, onSelect, onDelete, onLogs }: Props) {
       header: 'Age',
       sortable: true,
       align: 'end',
-      className: 'cell-numeric cell-muted',
+      className: 'cell-muted',
       cell: (node) => age(node.createdAt),
     },
     {
@@ -110,86 +172,45 @@ export function ResourceTable({ nodes, onSelect, onDelete, onLogs }: Props) {
       header: '',
       headerLabel: 'Row actions',
       align: 'end',
-      cell: (node) => (
-        <span className="resource-row-actions">
-          <Button
-            size="sm"
-            variant="ghost"
-            aria-label={`Info for ${node.kind} ${node.name}`}
-            onClick={(event) => {
-              event.stopPropagation()
-              onSelect(node)
-            }}
-          >
-            Info
-          </Button>
-          {onLogs && isLoggableKind(node.kind) ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              aria-label={`Logs for ${node.kind} ${node.name}`}
-              onClick={(event) => {
-                event.stopPropagation()
-                onLogs(node)
-              }}
-            >
-              Logs
-            </Button>
-          ) : (
-            // Holds the Logs slot open so Delete lines up down the column.
-            <span className="resource-row-gap" aria-hidden="true" />
-          )}
-          <Button
-            size="sm"
-            variant="ghost"
-            className="resource-delete"
-            aria-label={`Delete ${node.kind} ${node.name}`}
-            onClick={(event) => {
-              event.stopPropagation()
-              onDelete(node)
-            }}
-          >
-            Delete
-          </Button>
-        </span>
-      ),
+      cell: rowActions,
     },
   ]
 
   return (
-    <div className="panel">
-      <div className="panel-subheader">
-        <label className="resource-kind-filter">
-          <span>Kind</span>
-          <select className="select" value={kind} onChange={(event) => setKind(event.target.value)}>
-            <option value="">All kinds</option>
-            {kinds.map((item) => (
-              <option key={item} value={item}>
-                {item}
-              </option>
-            ))}
-          </select>
-        </label>
-        {kind && (
-          <button type="button" className="link-button" onClick={() => setKind('')}>
-            Clear filter
-          </button>
-        )}
-        <span className="resource-count">
-          {kind ? `${sorted.length} of ${nodes.length}` : nodes.length}{' '}
-          {nodes.length === 1 ? 'resource' : 'resources'}
-        </span>
-      </div>
-      <DataTable
-        label="Kubernetes resources"
-        columns={columns}
-        rows={sorted}
-        rowKey={(node) => node.uid}
-        sort={{ column, direction }}
-        onSort={toggleSort}
-        onRowClick={onSelect}
-        rowLabel={(node) => `${node.kind} ${node.name}`}
-      />
-    </div>
+    <DataTable
+      variant="flush"
+      className="resource-table"
+      label="Kubernetes resources"
+      columns={columns}
+      rows={sorted}
+      rowKey={(node) => node.uid}
+      sort={sort ?? { column: '', direction: 'asc' }}
+      onSort={toggleSort}
+      onRowClick={actions.onManifest}
+      focusableRows={false}
+      rowTone={(node) => (isUnhealthy(node) ? 'err' : isDrifted(node) ? 'warn' : undefined)}
+      mobile={(node) => (
+        <div className="resource-mobile">
+          <span className="cell-stack">
+            {name(node)}
+            <small>
+              {node.kind}
+              {!uniform && node.namespace && `, ${node.namespace}`}, {age(node.createdAt)} old
+            </small>
+            <span className="resource-mobile-state">
+              {node.healthStatus && node.healthStatus !== 'Unknown' && (
+                <Status
+                  domain="health"
+                  status={node.healthStatus}
+                  label={troubleReason(node) || undefined}
+                />
+              )}
+              {isDrifted(node) && <Status domain="sync" status={node.syncStatus} />}
+            </span>
+          </span>
+          {rowActions(node)}
+        </div>
+      )}
+    />
   )
 }

@@ -17,7 +17,6 @@ export function DeleteResourceDialog({ node, clusterName, deleting, onCancel, on
       open={node !== null}
       onOpenChange={(next) => !next && onCancel()}
       danger
-      kicker="Confirm deletion"
       title={node ? `Delete ${node.kind} ${node.name}?` : ''}
       description={
         <>

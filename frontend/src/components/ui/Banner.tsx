@@ -1,15 +1,16 @@
 import type { ReactNode } from 'react'
-import { ErrorIcon, InfoIcon, SuccessIcon, WarningIcon } from '../icons'
-import './Banner.css'
-
 import type { Tone as StatusTone } from '../../lib/status'
+import { StatusMark } from './StatusMark'
+import './Banner.css'
 
 type Tone = 'error' | 'warn' | 'info' | 'success'
 
-const statusTones: Record<Tone, StatusTone> = {
+// Plain information has no status, so it gets no mark and no hue: blue is kept
+// for work in flight.
+const statusTones: Record<Tone, StatusTone | undefined> = {
   error: 'err',
   warn: 'warn',
-  info: 'info',
+  info: undefined,
   success: 'ok',
 }
 
@@ -21,13 +22,6 @@ type Props = {
   retryLabel?: string
   onDismiss?: () => void
   className?: string
-}
-
-const icons: Record<Tone, ReactNode> = {
-  error: <ErrorIcon />,
-  warn: <WarningIcon />,
-  info: <InfoIcon />,
-  success: <SuccessIcon />,
 }
 
 /**
@@ -43,15 +37,18 @@ export function Banner({
   onDismiss,
   className = '',
 }: Props) {
+  const status = statusTones[tone]
   return (
     <div
       className={`banner banner--${tone} ${className}`.trim()}
       role={tone === 'error' ? 'alert' : 'status'}
-      data-tone={statusTones[tone]}
+      data-tone={status}
     >
-      <span className="banner-icon" aria-hidden="true">
-        {icons[tone]}
-      </span>
+      {status && (
+        <span className="banner-icon" aria-hidden="true">
+          <StatusMark tone={status} size={14} />
+        </span>
+      )}
       <div className="banner-copy">
         <strong>{title}</strong>
         {children && <span>{children}</span>}

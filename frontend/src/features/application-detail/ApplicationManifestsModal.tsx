@@ -1,307 +1,254 @@
-import { useEffect, useMemo, useState } from 'react'
-import {
-  getResourceManifestComparison,
-  getTargetResources,
-  type ApplicationDeployment,
-  type ResourceNode,
-} from '../../api/onboarding'
-import { errorMessage, isAbortError } from '../../api/client'
-import { KubernetesResourceIcon } from '../../components/KubernetesResourceIcon'
+import { useMemo, useState } from 'react'
+import type { ApplicationDeployment, ResourceNode } from '../../api/onboarding'
 import { ManifestCode } from '../../components/ManifestCode'
-import { StatusBadge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
-import { Dialog, DialogClose, DialogDescription, DialogTitle } from '../../components/ui/Dialog'
-import { Skeleton } from '../../components/ui/Skeleton'
-import { buildManifestDiff, prepareManifestPair } from '../../lib/resource-diff'
-import { toRef } from '../resources/resource-ref'
+import { Dialog, DialogClose } from '../../components/ui/Dialog'
+import { DialogFooter, DialogHeader } from '../../components/ui/DialogParts'
+import { DiffView } from '../../components/ui/DiffView'
+import { EmptyState } from '../../components/ui/EmptyState'
+import { ErrorState } from '../../components/ui/ErrorState'
+import { Select, Switch } from '../../components/ui/Field'
+import { LoadingState } from '../../components/ui/LoadingState'
+import { Status } from '../../components/ui/Status'
+import { StatusMark } from '../../components/ui/StatusMark'
+import { useMediaQuery } from '../../hooks/useMediaQuery'
+import { maxWidth } from '../../lib/breakpoints'
+import { middleTruncate, plural } from '../../lib/format'
+import { prepareManifestPair } from '../../lib/resource-diff'
+import { diffStats, toDiffLines, unifiedDiff, unifiedValuesDiff } from '../argo/values-diff'
+import { isDrifted, useManifests } from './useManifests'
 import './manifests.css'
 
 type Props = {
   onboardingId: string
-  namespace: string
   targets: ApplicationDeployment[]
+  /** The cluster the page is on, compared first. */
+  initialTargetId?: string
   onClose: () => void
 }
 
-function syncLabel(target: ApplicationDeployment) {
-  return target.syncStatus.trim().toLowerCase().replace(/\s+/g, '') === 'synced'
-    ? 'Synced'
-    : 'Out of Sync'
-}
-
-function isDeclarativeManifest(node: ResourceNode) {
-  const kind = node.kind.trim().toLowerCase()
-  return kind !== 'pod' && kind !== 'replicaset'
-}
-
-export function ApplicationManifestsModal({ onboardingId, namespace, targets, onClose }: Props) {
-  const [selectedTargetId, setSelectedTargetId] = useState(targets[0]?.id ?? '')
-  const [nodes, setNodes] = useState<ResourceNode[]>([])
-  const [selectedUid, setSelectedUid] = useState('')
-  const [desiredManifest, setDesiredManifest] = useState('')
-  const [liveManifest, setLiveManifest] = useState('')
-  // Which resource the manifests above belong to. Until it matches the
-  // selection the pane is loading, so an empty diff never flashes between a
-  // selection and its request starting.
-  const [loadedUid, setLoadedUid] = useState('')
-  const [hideGeneratedFields, setHideGeneratedFields] = useState(true)
-  const [resourcesLoading, setResourcesLoading] = useState(true)
-  const [manifestLoading, setManifestLoading] = useState(false)
-  const [error, setError] = useState('')
-  const target = targets.find((candidate) => candidate.id === selectedTargetId) ?? targets[0]
-  const targetId = target?.id ?? ''
-  const selectedNode = nodes.find((node) => node.uid === selectedUid) ?? nodes[0]
-
-  useEffect(() => {
-    if (!targetId) return
-    const controller = new AbortController()
-    setResourcesLoading(true)
-    setNodes([])
-    setSelectedUid('')
-    setDesiredManifest('')
-    setLiveManifest('')
-    setError('')
-
-    void getTargetResources(onboardingId, targetId, controller.signal)
-      .then((items) => {
-        if (controller.signal.aborted) return
-        const ordered = items
-          .filter(isDeclarativeManifest)
-          .sort(
-            (left, right) =>
-              left.kind.localeCompare(right.kind) || left.name.localeCompare(right.name),
-          )
-        setNodes(ordered)
-        setSelectedUid(ordered[0]?.uid ?? '')
-      })
-      .catch((loadError) => {
-        if (!isAbortError(loadError))
-          setError(errorMessage(loadError, 'Resources could not be loaded'))
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setResourcesLoading(false)
-      })
-
-    return () => controller.abort()
-  }, [onboardingId, targetId])
-
-  useEffect(() => {
-    if (!targetId || !selectedNode) return
-    const controller = new AbortController()
-    setManifestLoading(true)
-    setDesiredManifest('')
-    setLiveManifest('')
-    setError('')
-
-    void getResourceManifestComparison(
-      onboardingId,
-      targetId,
-      toRef(selectedNode),
-      controller.signal,
-    )
-      .then((nextManifest) => {
-        if (!controller.signal.aborted) {
-          setDesiredManifest(nextManifest.desiredManifest)
-          setLiveManifest(nextManifest.manifest)
-          setLoadedUid(selectedNode.uid)
-        }
-      })
-      .catch((loadError) => {
-        if (!isAbortError(loadError))
-          setError(errorMessage(loadError, 'The manifest is unavailable'))
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setManifestLoading(false)
-      })
-
-    return () => controller.abort()
-  }, [onboardingId, selectedNode, targetId])
-
-  const preparedManifests = useMemo(
-    () => prepareManifestPair(desiredManifest, liveManifest, hideGeneratedFields),
-    [desiredManifest, liveManifest, hideGeneratedFields],
-  )
-  const diffRows = useMemo(
-    () => buildManifestDiff(preparedManifests.desired, preparedManifests.live),
-    [preparedManifests.desired, preparedManifests.live],
+/**
+ * What Git renders beside what each cluster runs. Resources that differ come
+ * first, and a diff folds what is the same, so it opens on a difference.
+ */
+export function ApplicationManifestsModal({
+  onboardingId,
+  targets,
+  initialTargetId,
+  onClose,
+}: Props) {
+  const [targetId, setTargetId] = useState(initialTargetId ?? targets[0]?.id ?? '')
+  const [hideGenerated, setHideGenerated] = useState(true)
+  const [showSame, setShowSame] = useState(false)
+  const isPhone = useMediaQuery(maxWidth('sm'))
+  const target = targets.find((candidate) => candidate.id === targetId) ?? targets[0]
+  const { nodes, selected, select, manifests, error, loading, reload } = useManifests(
+    onboardingId,
+    target?.id ?? '',
   )
 
   if (!target) return null
-
-  const deploymentSync = syncLabel(target)
-  const changedRows = diffRows.filter((row) => row.tone !== 'same').length
-  const generatedResource = !desiredManifest.trim()
+  const drifted = nodes.filter(isDrifted).length
 
   return (
     <Dialog open onOpenChange={(next) => !next && onClose()} size="xl" className="manifests-modal">
-      <header className="dialog-header manifests-header">
-        <div className="dialog-title-group">
-          <p className="kicker">Reconciliation diff</p>
-          <DialogTitle asChild>
-            <h2>Kubernetes manifests</h2>
-          </DialogTitle>
-          <DialogDescription asChild>
-            <p className="subtle">Compare Helm output with the object running in the cluster.</p>
-          </DialogDescription>
-        </div>
-        <div className="manifests-deployment">
-          <span className="resource-mark" aria-hidden="true">
-            <KubernetesResourceIcon kind="Deployment" />
-          </span>
-          <div className="cell-stack">
-            <small>Deployed to</small>
-            <strong>{target.clusterName}</strong>
-            <small className="mono">{namespace}</small>
-          </div>
-          <StatusBadge domain="sync" status={deploymentSync} />
-        </div>
-      </header>
+      <DialogHeader
+        title="Kubernetes manifests"
+        description="What Git renders, beside what the cluster is running."
+        closeLabel="Close manifests"
+      />
 
-      <div className="manifests-targets" role="group" aria-label="Deployment cluster">
-        {targets.map((candidate) => (
-          <button
-            key={candidate.id}
-            type="button"
-            className={
-              candidate.id === target.id ? 'target-switch-item is-active' : 'target-switch-item'
-            }
-            aria-pressed={candidate.id === target.id}
-            onClick={() => setSelectedTargetId(candidate.id)}
-          >
-            {candidate.clusterName}
-          </button>
-        ))}
+      <div className="manifests-controls">
+        {targets.length > 1 && (
+          <label>
+            <span>Cluster</span>
+            <Select value={target.id} onChange={(event) => setTargetId(event.target.value)}>
+              {targets.map((candidate) => (
+                <option key={candidate.id} value={candidate.id}>
+                  {candidate.clusterName}
+                </option>
+              ))}
+            </Select>
+          </label>
+        )}
+        {isPhone && nodes.length > 0 && (
+          <label>
+            <span>Resource</span>
+            <Select value={selected?.uid} onChange={(event) => select(event.target.value)}>
+              {nodes.map((node) => (
+                <option key={node.uid} value={node.uid}>
+                  {node.kind} {node.name}
+                  {isDrifted(node) ? ' (out of sync)' : ''}
+                </option>
+              ))}
+            </Select>
+          </label>
+        )}
+        <Switch
+          label="Hide generated fields"
+          checked={hideGenerated}
+          onChange={(event) => setHideGenerated(event.target.checked)}
+        />
+        <Switch
+          label="Show unchanged lines"
+          checked={showSame}
+          onChange={(event) => setShowSame(event.target.checked)}
+        />
       </div>
 
-      <section className="manifests-document" aria-label="Selected resource diff">
-        <div className="manifests-toolbar">
-          <div className="manifests-strip" role="tablist" aria-label="Resource manifests">
-            {nodes.map((node) => (
-              <button
-                key={node.uid}
-                type="button"
-                role="tab"
-                aria-label={`${node.kind} ${node.name}`}
-                aria-selected={node.uid === selectedNode?.uid}
-                className={node.uid === selectedNode?.uid ? 'is-active' : ''}
-                title={`${node.kind} · ${node.name}`}
-                onClick={() => setSelectedUid(node.uid)}
-              >
-                <KubernetesResourceIcon kind={node.kind} />
-                <span className="cell-stack">
-                  <small>{node.kind}</small>
-                  <strong className="mono truncate">{node.name}</strong>
-                </span>
-              </button>
-            ))}
-          </div>
-          <div className="manifests-toolbar-actions">
-            {selectedNode && (
-              <span className="tag tag--mono">
-                {selectedNode.group
-                  ? `${selectedNode.group}/${selectedNode.version}`
-                  : selectedNode.version}
-              </span>
-            )}
-            <Button
-              size="sm"
-              className={hideGeneratedFields ? 'manifest-filter is-active' : 'manifest-filter'}
-              aria-pressed={hideGeneratedFields}
-              onClick={() => setHideGeneratedFields((current) => !current)}
-            >
-              {hideGeneratedFields ? 'Generated fields hidden' : 'Hide generated fields'}
-            </Button>
-          </div>
-        </div>
-        {!error &&
-        (manifestLoading ||
-          resourcesLoading ||
-          (selectedNode && loadedUid !== selectedNode.uid)) ? (
-          <div className="code-pane-state" role="status">
-            <span className="sr-only">Loading desired and live manifests…</span>
-            <Skeleton height={12} width="45%" />
-            <Skeleton height={12} width="70%" />
-            <Skeleton height={12} width="60%" />
-          </div>
-        ) : error ? (
-          <div className="code-pane-state code-pane-state--error" role="alert">
-            {error}
-          </div>
-        ) : selectedNode && generatedResource ? (
-          // A controller-made object has no Helm side to compare, so a diff
-          // would be half empty: show the live object as plain YAML instead.
-          <div
-            className="manifest-diff manifest-diff--single"
-            aria-label={`Manifest diff for ${selectedNode.name}`}
-          >
-            <div className="manifest-diff-summary">
-              <span>
-                Generated by a Kubernetes controller, so there is no Helm output to compare
-              </span>
-            </div>
-            <ManifestCode
-              code={preparedManifests.live}
-              label={`Live YAML for ${selectedNode.name} on ${target.clusterName}`}
-            />
-          </div>
-        ) : selectedNode ? (
-          <div className="manifest-diff" aria-label={`Manifest diff for ${selectedNode.name}`}>
-            <div className="manifest-diff-columns">
-              <div>
-                <span className="manifest-diff-source manifest-diff-source--desired">Desired</span>
-                <strong>Helm rendered</strong>
-              </div>
-              <div>
-                <span className="manifest-diff-source manifest-diff-source--live">Live</span>
-                <strong>{target.clusterName}</strong>
-              </div>
-            </div>
-            <div className="manifest-diff-summary">
-              {changedRows === 0 ? (
-                <span className="manifest-diff-clean">No declared drift</span>
-              ) : (
-                <span>
-                  {changedRows} changed {changedRows === 1 ? 'line' : 'lines'}
-                </span>
-              )}
-              {hideGeneratedFields && <span>Runtime metadata and defaulted fields are hidden</span>}
-            </div>
-            <div className="manifest-diff-code" role="table">
-              {diffRows.map((row, index) => (
-                <div
-                  className={`manifest-diff-row manifest-diff-row--${row.tone}`}
-                  role="row"
-                  key={`${index}-${row.leftLine ?? 'x'}-${row.rightLine ?? 'x'}`}
-                >
-                  <span className="manifest-diff-line" role="cell">
-                    {row.leftLine ?? ''}
-                  </span>
-                  <code className="manifest-diff-cell" role="cell">
-                    {row.leftText ?? ''}
-                  </code>
-                  <span className="manifest-diff-line" role="cell">
-                    {row.rightLine ?? ''}
-                  </span>
-                  <code className="manifest-diff-cell" role="cell">
-                    {row.rightText ?? ''}
-                  </code>
-                </div>
-              ))}
-            </div>
-          </div>
-        ) : (
-          <div className="code-pane-state">No resources reported</div>
+      <div className="manifests-body">
+        {!isPhone && nodes.length > 0 && (
+          <ResourceList nodes={nodes} selectedUid={selected?.uid} onSelect={select} />
         )}
-      </section>
+        <div className="manifests-pane">
+          {error ? (
+            <ErrorState
+              compact
+              title={
+                nodes.length === 0 ? 'Resources could not be loaded' : 'The manifest is unavailable'
+              }
+              message={error}
+              onRetry={reload}
+            />
+          ) : loading ? (
+            <LoadingState label="Loading desired and live manifests…" rows={5} columns={2} />
+          ) : selected && manifests ? (
+            <Comparison
+              key={selected.uid}
+              node={selected}
+              clusterName={target.clusterName}
+              desired={manifests.desired}
+              live={manifests.live}
+              hideGenerated={hideGenerated}
+              showSame={showSame}
+              split={!isPhone}
+            />
+          ) : (
+            <EmptyState
+              compact
+              title="No resources reported"
+              description={`Argo CD has not reported any objects on ${target.clusterName} yet.`}
+            />
+          )}
+        </div>
+      </div>
 
-      <footer className="dialog-footer">
-        <span className="dialog-footer-note">
-          {nodes.length} {nodes.length === 1 ? 'resource' : 'resources'} · {deploymentSync}
-        </span>
+      <DialogFooter
+        note={
+          nodes.length > 0
+            ? `${plural(nodes.length, 'resource')}${drifted > 0 ? `, ${drifted} out of sync` : ''}`
+            : undefined
+        }
+      >
         <DialogClose asChild>
           <Button>Close</Button>
         </DialogClose>
-      </footer>
+      </DialogFooter>
     </Dialog>
+  )
+}
+
+function ResourceList({
+  nodes,
+  selectedUid,
+  onSelect,
+}: {
+  nodes: ResourceNode[]
+  selectedUid?: string
+  onSelect: (uid: string) => void
+}) {
+  return (
+    <nav className="manifests-list" aria-label="Resource manifests">
+      <ul>
+        {nodes.map((node) => (
+          <li key={node.uid}>
+            <button
+              type="button"
+              aria-current={node.uid === selectedUid || undefined}
+              aria-label={`${node.kind} ${node.name}${isDrifted(node) ? ', out of sync' : ''}`}
+              title={node.name}
+              onClick={() => onSelect(node.uid)}
+            >
+              <span className="cell-stack">
+                <span className="truncate">{middleTruncate(node.name, 30)}</span>
+                <small>{node.kind}</small>
+              </span>
+              {isDrifted(node) && <StatusMark tone="warn" />}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  )
+}
+
+function Comparison({
+  node,
+  clusterName,
+  desired,
+  live,
+  hideGenerated,
+  showSame,
+  split,
+}: {
+  node: ResourceNode
+  clusterName: string
+  desired: string
+  live: string
+  hideGenerated: boolean
+  showSame: boolean
+  split: boolean
+}) {
+  const pair = useMemo(
+    () => prepareManifestPair(desired, live, hideGenerated),
+    [desired, live, hideGenerated],
+  )
+  const { lines, changes } = useMemo(() => {
+    const all = unifiedDiff(pair.desired, pair.live)
+    const stats = diffStats(all)
+    const changed = stats.added + stats.removed
+    return {
+      changes: changed,
+      lines: toDiffLines(
+        showSame || changed === 0 ? all : unifiedValuesDiff(pair.desired, pair.live),
+      ),
+    }
+  }, [pair, showSame])
+  const name = `Manifest diff for ${node.name}`
+
+  // A controller-made object has no Helm side to compare, so a diff would be
+  // half empty: show the live object as plain YAML instead.
+  if (!desired.trim()) {
+    return (
+      <section className="manifests-comparison" aria-label={name}>
+        <p className="manifests-summary">
+          Generated by a Kubernetes controller, so there is no Helm output to compare.
+        </p>
+        <ManifestCode code={pair.live} label={`Live YAML for ${node.name} on ${clusterName}`} />
+      </section>
+    )
+  }
+  return (
+    <section className="manifests-comparison" aria-label={name}>
+      <p className="manifests-summary">
+        {changes === 0 ? (
+          <Status domain="sync" status="Synced" label="Matches Git" />
+        ) : (
+          <Status domain="sync" status="OutOfSync" label={plural(changes, 'changed line')} />
+        )}
+        {hideGenerated && (
+          <span className="muted">Runtime metadata and defaulted fields are hidden</span>
+        )}
+      </p>
+      {split ? (
+        <div className="manifests-sides" aria-hidden="true">
+          <span>Git, rendered by Helm</span>
+          <span>{clusterName}</span>
+        </div>
+      ) : (
+        <p className="manifests-key">− in Git, + on {clusterName}</p>
+      )}
+      <DiffView split={split} lines={lines} label={`Git and ${clusterName}, ${node.name}`} />
+    </section>
   )
 }

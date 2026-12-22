@@ -1,98 +1,84 @@
 import { describe, expect, it } from 'vitest'
+import type { AttentionItem } from '../../api/overview'
 import {
-  dailySuccessRates,
-  formatDuration,
-  formatShare,
-  healthyTargetShare,
+  attentionReason,
   providerCounts,
-  runDurationMs,
-  shareThresholds,
-  shareTone,
+  runsSummary,
   statusSegments,
-  syncSuccessRate,
+  worstFirst,
 } from './overview-metrics'
 
+function item(kind: AttentionItem['kind'], name: string, status: string, message = '') {
+  return { kind, id: name, name, status, message, href: '/' }
+}
+
 describe('overview metrics', () => {
-  it.each([
-    { ms: 850, text: '850ms' },
-    { ms: 4_250, text: '4.3s' },
-    { ms: 42_000, text: '42s' },
-    { ms: 65_000, text: '1m 5s' },
-    { ms: 120_000, text: '2m' },
-    { ms: 7_440_000, text: '2h 4m' },
-    { ms: Number.NaN, text: '—' },
-  ])('formats $ms ms as $text', ({ ms, text }) => {
-    expect(formatDuration(ms)).toBe(text)
-  })
-
-  it.each([
-    { percent: null, text: '—' },
-    { percent: 100, text: '100%' },
-    { percent: 99.6, text: '99%' },
-    { percent: 83.33, text: '83%' },
-  ])('formats a $percent share as $text', ({ percent, text }) => {
-    expect(formatShare(percent)).toBe(text)
-  })
-
-  it('keeps status segments in a fixed order and appends unknown states', () => {
-    const segments = statusSegments('health', { Missing: 1, Healthy: 4, Weird: 2 }, [
+  it('keeps status segments in a fixed order, appends unknown states, and drops zeros', () => {
+    const segments = statusSegments('health', { Missing: 1, Healthy: 4, Weird: 2, Degraded: 0 }, [
       'Healthy',
       'Degraded',
       'Missing',
     ])
     expect(segments.map((segment) => [segment.id, segment.label, segment.value])).toEqual([
       ['Healthy', 'Healthy', 4],
-      ['Degraded', 'Degraded', 0],
       ['Missing', 'Missing', 1],
       ['Weird', 'Weird', 2],
     ])
     expect(segments[0].tone).toBe('ok')
-    expect(
-      statusSegments('health', { Healthy: 4 }, ['Healthy', 'Degraded'], { includeEmpty: false }),
-    ).toHaveLength(1)
   })
 
-  it('gives each provider a fixed slot and folds unknown ones into Other', () => {
-    const counts = providerCounts({ gcp: 2, aws: 1, openshift: 4 })
-    expect(counts.known.map((entry) => [entry.provider, entry.color])).toEqual([
-      ['aws', 'chart-1'],
-      ['gcp', 'chart-3'],
+  it('never turns a missing count into NaN', () => {
+    expect(statusSegments('sync', undefined, ['Synced'])).toEqual([])
+    expect(statusSegments('sync', { Synced: Number.NaN, OutOfSync: 1 }, ['Synced'])).toMatchObject([
+      { label: 'Out of sync', value: 1 },
     ])
-    expect(counts.other).toBe(4)
+  })
+
+  it('lists providers in display order and folds unknown ones into Other', () => {
+    expect(
+      providerCounts({ gcp: 2, aws: 1, openshift: 4 }).map((entry) => [entry.label, entry.value]),
+    ).toEqual([
+      ['EKS', 1],
+      ['GKE', 2],
+      ['Other', 4],
+    ])
   })
 
   it.each([
-    [null, undefined],
-    [100, undefined],
-    [98, undefined],
-    [95, undefined],
-    [94.9, 'warn'],
-    [80, 'warn'],
-    [79.9, 'err'],
-    [0, 'err'],
-  ])('tones a sync success share of %s as %s', (percent, tone) => {
-    expect(shareTone(percent, shareThresholds.syncSuccess)).toBe(tone)
+    [
+      { succeeded: 10, failed: 4, running: 1 },
+      '10 of 14 runs succeeded in the last 24 h, 1 running',
+    ],
+    [{ succeeded: 1, failed: 0, running: 0 }, '1 of 1 run succeeded in the last 24 h'],
+    [{ succeeded: 0, failed: 0, running: 2 }, 'No runs finished in the last 24 h, 2 running'],
+    [{ succeeded: 0, failed: 0, running: 0 }, 'No runs finished in the last 24 h'],
+  ])('summarises %o', (last24h, expected) => {
+    expect(runsSummary(last24h)).toBe(expected)
   })
 
-  it('reports shares as null rather than NaN when there is nothing to divide', () => {
-    expect(healthyTargetShare({ total: 0, byHealth: {}, bySync: {} }).percent).toBeNull()
-    expect(healthyTargetShare({ total: 4, byHealth: { Healthy: 3 }, bySync: {} }).percent).toBe(75)
-    expect(syncSuccessRate({ succeeded: 0, failed: 0, running: 2 })).toMatchObject({
-      percent: null,
-      running: 2,
-    })
-    expect(
-      dailySuccessRates([
-        { date: '2026-09-23', succeeded: 3, failed: 1, p50Ms: 10, p95Ms: 20 },
-        { date: '2026-09-24', succeeded: 0, failed: 0, p50Ms: null, p95Ms: null },
-      ]),
-    ).toEqual([75, null])
+  it('puts errors above warnings and otherwise keeps the order given', () => {
+    const items = [
+      item('application', 'b-failed', 'failed'),
+      item('application', 'a-partial', 'partial'),
+      item('cluster', 'degraded', 'degraded'),
+      item('source', 'stale', 'stale'),
+      item('application', 'z-failed', 'failed'),
+    ]
+    expect(worstFirst(items).map(({ name }) => name)).toEqual([
+      'b-failed',
+      'degraded',
+      'z-failed',
+      'a-partial',
+      'stale',
+    ])
   })
 
-  it('times a run only once it has both ends', () => {
-    expect(runDurationMs({ startedAt: '2026-09-24T10:00:00Z', completedAt: null })).toBeNull()
-    expect(
-      runDurationMs({ startedAt: '2026-09-24T10:00:00Z', completedAt: '2026-09-24T10:00:42Z' }),
-    ).toBe(42_000)
+  it.each([
+    [item('application', 'a', 'failed', 'ImagePullBackOff'), 'ImagePullBackOff'],
+    [item('application', 'a', 'failed'), 'Every target failed; no message was reported'],
+    [item('source', 'a', 'failed', ' '), 'The last sync failed; no message was reported'],
+    [item('cluster', 'a', 'degraded'), 'Reported as degraded, with no message'],
+  ])('always gives a reason: %o', (entry, expected) => {
+    expect(attentionReason(entry)).toBe(expected)
   })
 })

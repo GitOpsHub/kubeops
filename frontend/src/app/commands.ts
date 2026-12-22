@@ -11,7 +11,7 @@ import type { IconComponent } from '../components/icons'
 export type CommandGroupId = 'navigate' | 'actions' | 'applications' | 'clusters'
 
 export const commandGroups: { id: CommandGroupId; label: string }[] = [
-  { id: 'navigate', label: 'Navigate' },
+  { id: 'navigate', label: 'Go to' },
   { id: 'actions', label: 'Actions' },
   { id: 'applications', label: 'Applications' },
   { id: 'clusters', label: 'Clusters' },
@@ -21,8 +21,10 @@ export type Command = {
   id: string
   group: CommandGroupId
   label: string
-  /** A short second line, e.g. a cluster's provider and region. */
+  /** Tells two of a kind apart, e.g. a cluster's provider and region. */
   detail?: string
+  /** What the result is, for records found by search. */
+  type?: string
   keywords?: string[]
   icon?: IconComponent
   /**
@@ -63,7 +65,7 @@ export type CommandSection = { id: CommandGroupId; label: string; commands: Comm
 /**
  * The matching commands, grouped in a fixed order and ranked within each
  * group. Groups never reorder by score: a stable layout is what lets people
- * build muscle memory ("Navigate is always first").
+ * build muscle memory ("Go to is always first").
  */
 export function filterCommands(commands: Command[], query: string): CommandSection[] {
   return commandGroups

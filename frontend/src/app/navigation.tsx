@@ -4,7 +4,6 @@ import {
   CloudIcon,
   ClusterIcon,
   OverviewIcon,
-  PlusIcon,
   type IconComponent,
 } from '../components/icons'
 
@@ -14,72 +13,44 @@ export type NavItem = {
   icon: IconComponent
   /** Extra words the command palette matches on. */
   keywords?: string[]
-  /**
-   * Whether this item is the current page. Written out rather than left to
-   * NavLink's prefix match: /applications/new belongs to "Onboard
-   * application", not to "Applications" as well.
-   */
+  /** Whether this item, or a page below it, is on screen. */
   isActive: (pathname: string) => boolean
 }
-
-export type NavSection = { id: string; label: string; items: NavItem[] }
 
 function under(base: string, pathname: string) {
   return pathname === base || pathname.startsWith(`${base}/`)
 }
 
-export const navSections: NavSection[] = [
+export const navItems: NavItem[] = [
   {
-    id: 'operate',
-    label: 'Operate',
-    items: [
-      {
-        to: '/',
-        label: 'Overview',
-        icon: OverviewIcon,
-        keywords: ['home', 'dashboard'],
-        isActive: (pathname) => pathname === '/',
-      },
-      {
-        to: '/applications',
-        label: 'Applications',
-        icon: ApplicationsIcon,
-        keywords: ['apps', 'releases', 'deployments'],
-        isActive: (pathname) =>
-          under('/applications', pathname) && pathname !== '/applications/new',
-      },
-      {
-        to: '/applications/new',
-        label: 'Onboard application',
-        icon: PlusIcon,
-        keywords: ['new', 'create', 'add'],
-        isActive: (pathname) => pathname === '/applications/new',
-      },
-    ],
+    to: '/',
+    label: 'Overview',
+    icon: OverviewIcon,
+    keywords: ['home', 'dashboard'],
+    isActive: (pathname) => pathname === '/',
   },
   {
-    id: 'inventory',
-    label: 'Inventory',
-    items: [
-      {
-        to: '/clusters',
-        label: 'Clusters',
-        icon: ClusterIcon,
-        keywords: ['kubernetes', 'fleet', 'inventory'],
-        isActive: (pathname) => under('/clusters', pathname),
-      },
-      {
-        to: '/sources',
-        label: 'Cloud sources',
-        icon: CloudIcon,
-        keywords: ['providers', 'accounts', 'sync', 'discovery'],
-        isActive: (pathname) => under('/sources', pathname),
-      },
-    ],
+    to: '/applications',
+    label: 'Applications',
+    icon: ApplicationsIcon,
+    keywords: ['apps', 'releases', 'deployments'],
+    isActive: (pathname) => under('/applications', pathname),
+  },
+  {
+    to: '/clusters',
+    label: 'Clusters',
+    icon: ClusterIcon,
+    keywords: ['kubernetes', 'fleet', 'inventory'],
+    isActive: (pathname) => under('/clusters', pathname),
+  },
+  {
+    to: '/sources',
+    label: 'Cloud sources',
+    icon: CloudIcon,
+    keywords: ['providers', 'accounts', 'sync', 'discovery'],
+    isActive: (pathname) => under('/sources', pathname),
   },
 ]
-
-export const navItems: NavItem[] = navSections.flatMap((section) => section.items)
 
 // Mirrors the child routes in App.tsx. Only used to name the matched route, so
 // a route missing here still renders — it just keys its transition on the

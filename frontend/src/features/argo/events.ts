@@ -11,6 +11,7 @@ export type EventGroup = {
   key: string
   object: KubeEvent['object']
   events: KubeEvent[]
+  /** Distinct warnings, as everywhere else; each says how often it repeated. */
   warnings: number
   lastSeen: string | null
 }
@@ -49,7 +50,7 @@ export function groupEvents(events: KubeEvent[]): EventGroup[] {
     const key = object.uid || `${object.kind}/${object.namespace ?? ''}/${object.name}`
     const group = groups.get(key) ?? { key, object, events: [], warnings: 0, lastSeen: null }
     group.events.push(event)
-    if (isWarning(event)) group.warnings += event.count || 1
+    if (isWarning(event)) group.warnings += 1
     if (event.lastSeen && (!group.lastSeen || event.lastSeen > group.lastSeen)) {
       group.lastSeen = event.lastSeen
     }
@@ -60,4 +61,12 @@ export function groupEvents(events: KubeEvent[]): EventGroup[] {
       Number(right.warnings > 0) - Number(left.warnings > 0) ||
       (right.lastSeen ?? '').localeCompare(left.lastSeen ?? ''),
   )
+}
+
+/** A group's warnings, and the ordinary events around them. */
+export function splitEvents(group: EventGroup) {
+  return {
+    warnings: group.events.filter(isWarning),
+    normal: group.events.filter((event) => !isWarning(event)),
+  }
 }

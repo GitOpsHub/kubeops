@@ -59,7 +59,7 @@ describe('run durations', () => {
 })
 
 describe('RunHistory', () => {
-  it('draws newest on the right, pads empty slots, and names the tally', () => {
+  it('draws newest on the right and names the tally', () => {
     const { container } = render(
       <RunHistory
         label="Recent runs for AWS"
@@ -76,23 +76,14 @@ describe('RunHistory', () => {
         name: 'Recent runs for AWS: last 3 runs, 1 succeeded, 1 failed, 1 running',
       }),
     ).toBeInTheDocument()
-    const ticks = [...container.querySelectorAll('.run-tick')]
-    expect(ticks).toHaveLength(5)
-    expect(ticks.map((tick) => tick.getAttribute('data-tone'))).toEqual([
-      null,
-      null,
-      'ok',
-      'err',
-      'info',
-    ])
-    expect(ticks[4]).toHaveClass('run-tick--pulse')
+    const cells = [...container.querySelectorAll('.status-cell')]
+    expect(cells.map((cell) => cell.getAttribute('data-tone'))).toEqual(['ok', 'err', 'info'])
+    expect(cells[1]).toHaveAttribute('title', expect.stringMatching(/^Failed, Scheduled, /))
   })
 
-  it('says so when a source has never run', () => {
+  it('says so when a source has no runs to show', () => {
     render(<RunHistory label="Recent runs for GCP" runs={[]} />)
-    expect(
-      screen.getByRole('img', { name: 'Recent runs for GCP: no runs yet' }),
-    ).toBeInTheDocument()
+    expect(screen.getByText('No recent runs')).toBeInTheDocument()
   })
 })
 
@@ -114,10 +105,16 @@ describe('sync runs table', () => {
 
     const table = await screen.findByRole('table', { name: 'Sync runs' })
     const row = within(table).getAllByRole('row')[1]
+    expect(within(row).getByRole('rowheader')).toHaveTextContent('AWS Platform')
     const cells = within(row).getAllByRole('cell')
-    expect(cells.map((cell) => cell.textContent)).toEqual(
-      expect.arrayContaining(['AWS Platform', 'Scheduled', 'succeeded', '7', '2', '1', '4.2s']),
-    )
+    expect(cells.map((cell) => cell.textContent).slice(0, 6)).toEqual([
+      'Succeeded',
+      'Scheduled',
+      '7',
+      '2',
+      '1',
+      '4.2s',
+    ])
   })
 
   it('filters runs by the source in the URL and highlights that source', async () => {
@@ -141,36 +138,32 @@ describe('sync runs table', () => {
     expect(within(table).getByText('Google Cloud Platform')).toBeInTheDocument()
     expect(
       runRequests(fetchMock).some(
-        (params) => params.get('sourceId') === 'gcp-platform' && params.get('limit') === '50',
+        (params) => params.get('sourceId') === 'gcp-platform' && params.get('limit') === '25',
       ),
     ).toBe(true)
     expect(
       await screen.findByRole('button', { name: /^Source Google Cloud Platform/ }),
     ).toBeInTheDocument()
-    expect(screen.getByRole('listitem', { name: 'Google Cloud Platform' })).toHaveClass(
-      'is-selected',
-    )
+    const sources = screen.getByRole('table', { name: 'Cloud sources' })
+    const link = within(sources).getByRole('link', { name: 'Google Cloud Platform' })
+    expect(link).toHaveAttribute('aria-current', 'true')
+    expect(link.closest('tr')).toHaveClass('is-selected')
     await waitFor(() => expect(scrollIntoView).toHaveBeenCalled())
-    expect(scrollIntoView.mock.contexts[0]).toBe(
-      screen.getByRole('listitem', { name: 'Google Cloud Platform' }),
-    )
+    expect(scrollIntoView.mock.contexts[0] as HTMLElement).toContainElement(link)
     delete (Element.prototype as Partial<Element>).scrollIntoView
   })
 
-  it('switches the source filter from a card and from the menu', async () => {
+  it('switches the source filter from a source’s name and from the menu', async () => {
     const { fetchMock } = mockAPI()
     const user = userEvent.setup()
     renderApp('/sources')
 
-    const azure = await screen.findByRole('listitem', { name: 'Azure Platform' })
-    await user.click(within(azure).getByRole('button', { name: 'View runs' }))
+    const azure = await screen.findByRole('link', { name: 'Azure Platform' })
+    await user.click(azure)
     await waitFor(() =>
       expect(runRequests(fetchMock).at(-1)?.get('sourceId')).toBe('azure-platform'),
     )
-    expect(within(azure).getByRole('button', { name: 'View runs' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    )
+    expect(azure).toHaveAttribute('aria-current', 'true')
     expect(await screen.findByText('No runs for this source yet')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: /^Source Azure Platform/ }))
@@ -179,20 +172,32 @@ describe('sync runs table', () => {
     expect(await screen.findByRole('table', { name: 'Sync runs' })).toBeInTheDocument()
   })
 
-  it('loads more runs in pages of 50 until the API has no more', async () => {
+  it('loads more runs in pages of 25 until the API has no more', async () => {
     const { fetchMock } = mockAPI({
-      syncRuns: Array.from({ length: 120 }, (_, index) => buildSyncRun({ id: `run-${index}` })),
+      syncRuns: Array.from({ length: 60 }, (_, index) => buildSyncRun({ id: `run-${index}` })),
     })
     const user = userEvent.setup()
     renderApp('/sources')
 
-    expect(await screen.findByText('Showing 50 runs')).toBeInTheDocument()
+    expect(await screen.findByText('Showing 25 runs')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Load more' }))
-    expect(await screen.findByText('Showing 100 runs')).toBeInTheDocument()
-    expect(runRequests(fetchMock).some((params) => params.get('limit') === '100')).toBe(true)
+    expect(await screen.findByText('Showing 50 runs')).toBeInTheDocument()
+    expect(runRequests(fetchMock).some((params) => params.get('limit') === '50')).toBe(true)
 
     await user.click(screen.getByRole('button', { name: 'Load more' }))
-    expect(await screen.findByText('Showing 120 runs')).toBeInTheDocument()
+    expect(await screen.findByText('Showing 60 runs')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument()
+  })
+
+  it('says a count is not reported, rather than 0, for a run that found nothing out', async () => {
+    mockAPI({
+      syncRuns: [buildSyncRun({ status: 'failed', discoveredCount: 0, error: 'no access' })],
+    })
+    renderApp('/sources')
+
+    const table = await screen.findByRole('table', { name: 'Sync runs' })
+    expect(within(table).getAllByText('Not reported')).toHaveLength(3)
+    expect(within(table).queryByText('0')).not.toBeInTheDocument()
+    expect(within(table).getByText('no access')).toBeInTheDocument()
   })
 })

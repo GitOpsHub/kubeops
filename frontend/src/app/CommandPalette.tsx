@@ -15,6 +15,7 @@ import {
   ClusterIcon,
   DarkThemeIcon,
   LightThemeIcon,
+  PlusIcon,
   SearchIcon,
   SyncIcon,
   SystemThemeIcon,
@@ -124,32 +125,28 @@ function PaletteBody({ close, onSyncQueued }: { close: () => void; onSyncQueued:
 
   const commands = useMemo<Command[]>(() => {
     const go = (to: string) => () => navigate(to)
-    const list: Command[] = navItems
-      .filter((item) => item.to !== '/applications/new')
-      .map((item) => ({
-        id: `nav:${item.to}`,
-        group: 'navigate',
-        label: item.label,
-        keywords: item.keywords,
-        icon: item.icon,
-        perform: go(item.to),
-      }))
+    const list: Command[] = navItems.map((item) => ({
+      id: `nav:${item.to}`,
+      group: 'navigate',
+      label: item.label,
+      keywords: item.keywords,
+      icon: item.icon,
+      perform: go(item.to),
+    }))
 
     list.push(
       {
         id: 'action:onboard',
         group: 'actions',
         label: 'Onboard application',
-        detail: 'Deploy a Helm chart to one or more clusters',
         keywords: ['new', 'create', 'deploy', 'add'],
-        icon: navItems.find((item) => item.to === '/applications/new')?.icon,
+        icon: PlusIcon,
         perform: go('/applications/new'),
       },
       {
         id: 'action:sync-all',
         group: 'actions',
         label: 'Sync all cloud sources',
-        detail: 'Queue a discovery run for every enabled source',
         keywords: ['discover', 'refresh', 'inventory', 'clusters'],
         icon: SyncIcon,
         perform: () => {
@@ -166,7 +163,7 @@ function PaletteBody({ close, onSyncQueued }: { close: () => void; onSyncQueued:
               onSyncQueued()
               if (failed.length > 0) {
                 toast.error(`${failed.length} cloud source sync could not be queued.`, {
-                  description: failed.map((item) => `${item.name}: ${item.message}`).join(' · '),
+                  description: failed.map((item) => `${item.name}: ${item.message}`).join(', '),
                 })
               }
             })
@@ -193,9 +190,8 @@ function PaletteBody({ close, onSyncQueued }: { close: () => void; onSyncQueued:
           id: `app:${group.applicationId}`,
           group: 'applications' as const,
           label: group.name,
-          detail: [group.namespaces.join(', '), group.environments.join(' · ')]
-            .filter(Boolean)
-            .join(' — '),
+          detail: group.environments.join(', '),
+          type: 'Application',
           keywords: [...group.namespaces, ...group.environments, ...group.regions],
           icon: ApplicationsIcon,
           perform: go(`/applications/${encodeURIComponent(group.applicationId)}`),
@@ -209,10 +205,11 @@ function PaletteBody({ close, onSyncQueued }: { close: () => void; onSyncQueued:
             label: cluster.name,
             detail: [providerLabels[cluster.provider] ?? cluster.provider, cluster.location]
               .filter(Boolean)
-              .join(' · '),
+              .join(', '),
+            type: 'Cluster',
             icon: ClusterIcon,
             serverMatched: true,
-            perform: go(`/clusters?search=${encodeURIComponent(cluster.name)}`),
+            perform: go(`/clusters?cluster=${encodeURIComponent(cluster.id)}`),
           })),
         )
       }
@@ -296,7 +293,7 @@ function PaletteBody({ close, onSyncQueued }: { close: () => void; onSyncQueued:
           autoComplete="off"
           autoCorrect="off"
           spellCheck={false}
-          placeholder="Search pages, applications, clusters…"
+          placeholder="Find an application, cluster or action"
           value={query}
           onChange={(event) => {
             setQuery(event.target.value)
@@ -311,64 +308,56 @@ function PaletteBody({ close, onSyncQueued }: { close: () => void; onSyncQueued:
         </span>
       </div>
 
-      <div className="command-results">
-        {results.length > 0 ? (
-          <div role="listbox" id={listId} aria-label="Results">
-            {sections.map((section) => (
+      {results.length > 0 ? (
+        <div className="command-results" role="listbox" id={listId} aria-label="Results">
+          {sections.map((section) => (
+            <div
+              key={section.id}
+              role="group"
+              aria-labelledby={`${listId}-${section.id}`}
+              className="command-group"
+            >
               <div
-                key={section.id}
-                role="group"
-                aria-labelledby={`${listId}-${section.id}`}
-                className="command-group"
+                className="command-group-label"
+                id={`${listId}-${section.id}`}
+                role="presentation"
               >
-                <div
-                  className="command-group-label"
-                  id={`${listId}-${section.id}`}
-                  role="presentation"
-                >
-                  {section.label}
-                </div>
-                {section.commands.map((command) => {
-                  const selected = command === active
-                  const Icon = command.icon
-                  return (
-                    <div
-                      key={command.id}
-                      id={optionId(listId, command)}
-                      role="option"
-                      aria-selected={selected}
-                      className={selected ? 'command-option is-active' : 'command-option'}
-                      // Keep focus in the input: the listbox is driven from there.
-                      onMouseDown={(event) => event.preventDefault()}
-                      onMouseMove={() => {
-                        if (!selected) setActiveId(command.id)
-                      }}
-                      onClick={() => run(command)}
-                    >
-                      <span className="command-option-icon" aria-hidden="true">
-                        {Icon && <Icon />}
-                      </span>
-                      <span className="command-option-text">
-                        <span className="command-option-label truncate">{command.label}</span>
-                        {command.detail && (
-                          <span className="command-option-detail truncate">{command.detail}</span>
-                        )}
-                      </span>
-                      {selected && (
-                        <span className="command-option-enter" aria-hidden="true">
-                          <Kbd>↵</Kbd>
-                        </span>
-                      )}
-                    </div>
-                  )
-                })}
+                {section.label}
               </div>
-            ))}
-          </div>
-        ) : (
-          <p className="command-empty">{busy ? 'Searching…' : `No results for “${search}”`}</p>
-        )}
-      </div>
+              {section.commands.map((command) => {
+                const selected = command === active
+                const Icon = command.icon
+                return (
+                  <div
+                    key={command.id}
+                    id={optionId(listId, command)}
+                    role="option"
+                    aria-selected={selected}
+                    className={selected ? 'command-option is-active' : 'command-option'}
+                    // Keep focus in the input: the listbox is driven from there.
+                    onMouseDown={(event) => event.preventDefault()}
+                    onMouseMove={() => {
+                      if (!selected) setActiveId(command.id)
+                    }}
+                    onClick={() => run(command)}
+                  >
+                    {Icon && <Icon className="command-option-icon" />}
+                    <span className="command-option-text">
+                      <span className="command-option-label truncate">{command.label}</span>{' '}
+                      {command.detail && (
+                        <span className="command-option-detail truncate">{command.detail}</span>
+                      )}
+                    </span>{' '}
+                    {command.type && <span className="command-option-type">{command.type}</span>}
+                  </div>
+                )
+              })}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="command-empty">{busy ? 'Searching…' : `No results for “${search}”`}</p>
+      )}
 
       <div className="command-footer">
         <span className="command-footer-hint" aria-hidden="true">

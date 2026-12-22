@@ -1,18 +1,20 @@
 import type { CloudSource, SyncRun } from '../../api/inventory'
 import { ProviderLogo } from '../../components/BrandIcons'
-import { StatusBadge, Tag } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
-import { Card } from '../../components/ui/Card'
 import { DataTable, type Column } from '../../components/ui/DataTable'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { ErrorState } from '../../components/ui/ErrorState'
+import { ErrorText } from '../../components/ui/ErrorText'
 import { FilterMenu } from '../../components/ui/FilterMenu'
 import { LoadingState } from '../../components/ui/LoadingState'
+import { Section } from '../../components/ui/Section'
+import { Status } from '../../components/ui/Status'
 import { Timestamp } from '../../components/ui/Timestamp'
 import { useNow } from '../../hooks/useNow'
 import { plural } from '../../lib/format'
 import { syncTriggerLabel } from '../../lib/providers'
-import { formatDuration, runDurationMs } from './run-format'
+import { statusMeta } from '../../lib/status'
+import { formatDuration, runCount, runDurationMs } from './run-format'
 
 type Props = {
   runs: SyncRun[]
@@ -25,6 +27,19 @@ type Props = {
   /** Null when every run the API will return is already shown. */
   onLoadMore: (() => void) | null
   loadingMore: boolean
+}
+
+function Count({ run, value }: { run: SyncRun; value: number }) {
+  const count = runCount(run, value)
+  if (count === null) {
+    return (
+      <span className="cell-muted">
+        <span aria-hidden="true">–</span>
+        <span className="sr-only">Not reported</span>
+      </span>
+    )
+  }
+  return count === 0 ? <span className="cell-muted">0</span> : count
 }
 
 /** Every discovery run, newest first, with what it found and how long it took. */
@@ -40,84 +55,70 @@ export function SyncRunsTable({
   loadingMore,
 }: Props) {
   const now = useNow()
-  const filteredName = sources.find((source) => source.id === sourceFilter)?.name
 
   const columns: Column<SyncRun>[] = [
     {
       id: 'source',
       header: 'Source',
+      minWidth: 180,
       cell: (run) => (
         <span className="run-source">
-          <ProviderLogo provider={run.provider} className="run-source-logo" />
+          <ProviderLogo provider={run.provider} className="source-logo" />
           <span className="truncate" title={run.sourceName}>
             {run.sourceName}
           </span>
         </span>
       ),
     },
-    { id: 'trigger', header: 'Trigger', cell: (run) => <Tag>{syncTriggerLabel(run.trigger)}</Tag> },
     {
-      id: 'status',
-      header: 'Status',
-      cell: (run) => (
-        <span className="cell-stack run-status">
-          <StatusBadge domain="run" status={run.status} />
-          {run.error && (
-            <small className="run-error truncate" title={run.error}>
-              {run.error}
-            </small>
-          )}
-        </span>
-      ),
+      id: 'result',
+      header: 'Result',
+      cell: (run) => <Status domain="run" status={run.status} />,
     },
     {
-      id: 'discovered',
-      header: 'Discovered',
+      id: 'trigger',
+      header: 'Trigger',
+      cell: (run) => <span className="cell-muted">{syncTriggerLabel(run.trigger)}</span>,
+    },
+    {
+      id: 'found',
+      header: 'Found',
       align: 'end',
-      className: 'cell-numeric',
-      cell: (run) => run.discoveredCount,
+      cell: (run) => <Count run={run} value={run.discoveredCount} />,
     },
     {
       id: 'changed',
       header: 'Changed',
       align: 'end',
-      className: 'cell-numeric',
-      cell: (run) => (run.changedCount ? run.changedCount : <span className="cell-muted">0</span>),
+      cell: (run) => <Count run={run} value={run.changedCount} />,
     },
     {
       id: 'removed',
       header: 'Removed',
       align: 'end',
-      className: 'cell-numeric',
-      cell: (run) => (run.removedCount ? run.removedCount : <span className="cell-muted">0</span>),
+      cell: (run) => <Count run={run} value={run.removedCount} />,
     },
     {
       id: 'duration',
       header: 'Duration',
       align: 'end',
-      className: 'cell-numeric',
-      cell: (run) => (
-        <span className={run.completedAt ? undefined : 'cell-muted'}>
-          {formatDuration(runDurationMs(run, now))}
-        </span>
-      ),
+      cell: (run) => formatDuration(runDurationMs(run, now)),
     },
     {
       id: 'started',
       header: 'Started',
+      align: 'end',
+      className: 'run-started',
       cell: (run) => <Timestamp value={run.startedAt ?? run.queuedAt} className="cell-muted" />,
     },
   ]
 
   return (
-    <Card
+    <Section
       id="sync-runs"
-      title="Recent sync runs"
-      description={
-        filteredName
-          ? `Discovery runs for ${filteredName}, newest first.`
-          : 'Discovery runs across every source, newest first.'
-      }
+      title="Sync runs"
+      flush
+      className="sync-runs"
       actions={
         <FilterMenu
           label="Source"
@@ -132,11 +133,9 @@ export function SyncRunsTable({
           onChange={onSourceFilterChange}
         />
       }
-      flush
-      className="sync-runs-card"
     >
       {loading ? (
-        <LoadingState label="Loading sync runs…" rows={4} columns={6} />
+        <LoadingState label="Loading sync runs…" rows={6} columns={6} />
       ) : error && runs.length === 0 ? (
         <ErrorState
           compact
@@ -160,11 +159,31 @@ export function SyncRunsTable({
       ) : (
         <>
           <DataTable
+            variant="flush"
+            className="runs-table"
             label="Sync runs"
             columns={columns}
             rows={runs}
             rowKey={(run) => run.id}
-            rowClassName={(run) => (run.status === 'failed' ? 'is-failed' : '')}
+            rowTone={(run) => statusMeta('run', run.status).tone}
+            renderExpanded={(run) =>
+              run.error ? <ErrorText message={run.error} lines={1} /> : null
+            }
+            mobile={(run) => (
+              <div className="run-block">
+                <span className="run-source">
+                  <ProviderLogo provider={run.provider} className="source-logo" />
+                  <strong className="truncate">{run.sourceName}</strong>
+                </span>
+                <Timestamp value={run.startedAt ?? run.queuedAt} className="cell-muted" />
+                <Status domain="run" status={run.status} />
+                <span className="cell-muted">
+                  {run.status === 'succeeded'
+                    ? `${run.discoveredCount} found, ${run.changedCount} changed, ${run.removedCount} removed`
+                    : syncTriggerLabel(run.trigger)}
+                </span>
+              </div>
+            )}
           />
           <div className="table-footer">
             <span>Showing {plural(runs.length, 'run')}</span>
@@ -176,6 +195,6 @@ export function SyncRunsTable({
           </div>
         </>
       )}
-    </Card>
+    </Section>
   )
 }

@@ -1,325 +1,126 @@
-/* Filters ----------------------------------------------------------------- */
-
-.application-filters {
-  display: grid;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--border);
+/* The search takes what the filters leave, so the toolbar keeps to one line. */
+.applications-page .toolbar-search {
+  flex: 1 1 160px;
+  min-width: 160px;
+  max-width: 320px;
 }
 
-.application-filter-row {
+.application-name {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cell-nowrap {
+  white-space: nowrap;
+}
+
+/* Key: how to read the glyph and the weight ------------------------------- */
+
+.matrix-key {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-3);
-  align-items: flex-end;
-}
-
-.application-search {
-  flex: 1 1 280px;
-  max-width: 420px;
-}
-
-.tile-sort {
-  display: flex;
-  gap: var(--space-1);
-}
-
-.application-filter-summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
+  gap: 0 var(--space-5);
   align-items: center;
   justify-content: space-between;
+  color: var(--text-subtle);
+  border-top: 1px solid var(--border-subtle);
+  font-size: var(--text-2xs);
+  line-height: var(--leading-2xs);
 }
 
-.status-strip {
+.matrix-key > p {
+  padding: var(--space-2) var(--inset);
+}
+
+/* By environment ----------------------------------------------------------- */
+
+.matrix-key + .table-scroll .data-table {
+  border-top: 1px solid var(--border);
+}
+
+.application-matrix .matrix-name {
+  width: 260px;
+}
+
+/* A column per environment, so a version is followed along a row by eye. */
+.application-matrix .matrix-cell {
+  border-left: 1px solid var(--border-subtle);
+}
+
+.application-matrix td.matrix-cell {
+  padding-block: 0;
+}
+
+/* The whole line is the link, and it is the cell's full height. */
+.release-link {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
+  gap: var(--space-3);
   align-items: center;
+  min-height: calc(var(--row) - 1px);
+  margin-inline: calc(var(--space-3) * -1);
+  padding-inline: var(--space-3);
+  color: var(--text);
+  text-decoration: none;
+  white-space: nowrap;
 }
 
-.status-strip-item {
-  display: inline-flex;
-  gap: 6px;
-  align-items: center;
-  height: 30px;
-  padding: 0 var(--space-3);
+.release-link:focus-visible {
+  outline-offset: -2px;
+}
+
+.release-link:hover .release-tag {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.release-tag {
+  overflow: hidden;
   color: var(--text-muted);
-  background: none;
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
-  font-size: var(--text-xs);
-  transition:
-    background var(--dur-fast) var(--ease-out),
-    border-color var(--dur-fast) var(--ease-out);
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  font-variant-ligatures: none;
+  text-overflow: ellipsis;
 }
 
-.status-strip-item strong {
+/* A version the next environment does not have yet. */
+.release-tag.is-ahead {
   color: var(--text);
   font-weight: var(--weight-semibold);
-  font-variant-numeric: tabular-nums;
 }
 
-.status-strip-item:hover {
-  background: var(--surface-hover);
+.release-reason {
+  overflow: hidden;
+  color: var(--tone-fg);
+  font-weight: var(--weight-semibold);
+  text-overflow: ellipsis;
 }
 
-.status-strip-item.is-empty {
-  color: var(--text-subtle);
+.release-reason .status-mark {
+  margin-right: var(--space-1);
+  vertical-align: -1px;
 }
 
-.status-strip-item.is-empty strong {
-  color: var(--text-subtle);
+.release-reason[data-tone='idle'] {
+  color: var(--text-muted);
   font-weight: var(--weight-regular);
 }
 
-.status-strip-item.is-active {
-  color: var(--text);
-  background: var(--tone-soft, var(--accent-soft));
-  border-color: var(--tone-border, var(--accent-border));
-}
-
-.status-strip-item.is-active strong {
-  color: var(--tone-fg, var(--accent));
-}
-
-/* The mix at a glance, beside the counts it proportions. */
-.status-strip-bar {
-  display: flex;
-  gap: 2px;
-  width: 140px;
-  height: 6px;
-  margin-left: var(--space-3);
-}
-
-.status-strip-bar > span {
-  min-width: 4px;
-  background: var(--tone-solid);
-  border-radius: var(--radius-pill);
-}
-
-.application-loading {
-  display: grid;
-}
-
-.application-loading-copy {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-3);
-  align-items: center;
-  padding: var(--space-3) var(--space-4);
-  color: var(--text-muted);
-  border-bottom: 1px solid var(--border);
-  font-size: var(--text-xs);
-}
-
-.application-loading-copy strong {
-  color: var(--text);
-}
-
-/* Shared tags ------------------------------------------------------------- */
-
-.platform-ids,
-.environment-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-  min-width: 0;
-}
-
-.environment-tag {
-  display: inline-flex;
-  align-items: center;
-  height: 20px;
-  padding: 0 6px;
-  color: var(--tone-fg);
-  background: var(--tone-soft);
-  border-radius: var(--radius-xs);
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  font-weight: 500;
-}
-
-/* Tiles ------------------------------------------------------------------- */
-
-.application-tiles-frame {
-  padding: var(--space-4);
-  background: var(--surface-sunken);
-}
-
-.application-tiles {
-  display: grid;
-  gap: var(--space-3);
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-}
-
-.application-tile {
-  position: relative;
-  display: grid;
-  gap: var(--space-3);
-  align-content: start;
-  min-width: 0;
-  padding: var(--space-4);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-xs);
-  transition:
-    border-color var(--dur-fast) var(--ease-out),
-    box-shadow var(--dur-fast) var(--ease-out),
-    transform var(--dur-fast) var(--ease-out);
-}
-
-/* The reconciliation verdict as a hairline along the top edge. */
-.application-tile::before {
-  position: absolute;
-  top: -1px;
-  right: var(--space-4);
-  left: var(--space-4);
-  height: 2px;
-  background: var(--tone-solid);
-  border-radius: 0 0 var(--radius-pill) var(--radius-pill);
-  content: '';
-}
-
-.application-tile[data-tone='idle']::before {
-  background: var(--border-strong);
-}
-
-.application-tile:hover {
-  border-color: var(--border-strong);
-  box-shadow: var(--shadow-md);
-  transform: translateY(-1px);
-}
-
-.application-tile:focus-within {
-  border-color: var(--accent-border);
-}
-
-/* The name link covers the card so the whole tile opens the application. */
-.application-tile-name::after {
-  position: absolute;
-  inset: 0;
-  border-radius: var(--radius-lg);
-  content: '';
-}
-
-.application-tile-argo {
-  position: relative;
-  z-index: 1;
-  display: inline-flex;
-  gap: 4px;
-  align-items: center;
-}
-
-.application-tile-argo svg,
-.argo-link svg {
-  width: 12px;
-  height: 12px;
-}
-
-.argo-link {
-  display: inline-flex;
-  gap: 4px;
-  align-items: center;
-}
-
-.platform-logo {
-  width: 12px;
-  height: 12px;
-  flex: 0 0 auto;
-  margin-right: 4px;
-}
-
-.application-tile-head {
-  display: flex;
-  gap: var(--space-3);
-  align-items: flex-start;
-  justify-content: space-between;
-}
-
-.application-tile-name,
-.application-name {
-  overflow: hidden;
-  color: var(--text);
-  font-weight: 600;
-  text-decoration: none;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  border-radius: var(--radius-xs);
-}
-
-.application-tile-name {
-  font-family: var(--font-display);
-  font-size: var(--text-md);
-}
-
-.application-tile-name:hover,
-.application-name:hover {
-  color: var(--accent);
-}
-
-.application-tile-states {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
-.application-tile-facts {
-  display: grid;
-  gap: var(--space-2) var(--space-3);
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.application-tile-facts > div {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-}
-
-.application-tile-fact--wide {
-  grid-column: 1 / -1;
-}
-
-.application-tile-facts dt {
+.release-region {
+  margin-left: auto;
   color: var(--text-subtle);
   font-size: var(--text-2xs);
 }
 
-.application-tile-facts dd {
-  font-size: var(--text-xs);
-}
+/* Table --------------------------------------------------------------------- */
 
-.application-tile-foot {
-  display: flex;
-  gap: var(--space-2);
-  align-items: center;
-  justify-content: space-between;
-  padding-top: var(--space-3);
-  color: var(--text-subtle);
-  border-top: 1px solid var(--border);
-  font-size: var(--text-2xs);
-}
-
-.application-tile-foot a {
-  font-weight: 500;
-  text-decoration: none;
-}
-
-/* Table ------------------------------------------------------------------- */
-
-.applications-table-frame .data-table {
-  min-width: 920px;
-}
-
-.applications-table-frame .cell-stack {
-  max-width: 260px;
-}
-
-.col-expander {
-  width: 44px;
-  padding-right: 0 !important;
+.applications-table .col-expander {
+  width: 48px;
+  padding-right: 0;
 }
 
 .row-expander {
@@ -327,6 +128,7 @@
   place-items: center;
   width: 28px;
   height: 28px;
+  margin: -2px 0 -2px -6px;
   padding: 0;
   color: var(--text-muted);
   background: none;
@@ -336,17 +138,12 @@
 
 .row-expander:hover {
   color: var(--text);
-  background: var(--surface-sunken);
+  background: var(--surface-selected);
 }
 
 .row-expander svg {
-  width: 12px;
-  height: 12px;
-  fill: none;
-  stroke: currentcolor;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-width: 1.8;
+  width: 16px;
+  height: 16px;
   transition: transform var(--dur-fast) var(--ease-out);
 }
 
@@ -354,74 +151,175 @@
   transform: rotate(90deg);
 }
 
-.applications-table-frame .data-table > tbody > tr.is-expanded > td {
-  border-bottom-color: transparent;
+/* Block-level, so a mark centres in its row instead of sitting on a baseline. */
+.applications-table td > :is(.status, .sync-link) {
+  display: flex;
 }
 
-.expanded-row > td {
-  padding: 0 var(--space-4) var(--space-4) 52px;
-  background: var(--surface) !important;
-}
-
-.application-targets {
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-}
-
-.application-targets-heading {
+.platform-ids {
   display: flex;
   gap: var(--space-3);
   align-items: center;
-  justify-content: space-between;
-  padding: var(--space-2) var(--space-3);
+  min-width: 0;
+}
+
+.platform-logo {
+  width: 14px;
+  height: 14px;
+  margin-right: 6px;
+  vertical-align: -2px;
+}
+
+.argo-link {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  min-height: 24px;
+  white-space: nowrap;
+}
+
+.argo-link svg {
+  width: 12px;
+  height: 12px;
+}
+
+/* The targets hang from their row, in line with its name. The nested table is
+   one level in, so the flush table's edge padding and sticky header, which
+   reach every table inside it, are undone. */
+.applications-table .data-table .expanded-row > td:first-child {
+  padding: 0 var(--inset) var(--space-3) calc(var(--inset) + 32px);
   background: var(--surface-sunken);
-  border-bottom: 1px solid var(--border);
+}
+
+.expanded-row .application-targets .data-table.data-table thead th {
+  position: static;
+  background: transparent;
+}
+
+.expanded-row .application-targets .data-table.data-table :is(th, td):first-child {
+  padding-left: 0;
+}
+
+.application-targets .data-table tbody th {
   font-size: var(--text-xs);
 }
 
-.application-targets-heading code {
+.application-targets-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  align-items: center;
+  padding-top: var(--space-2);
   color: var(--text-muted);
   font-size: var(--text-2xs);
 }
 
-.application-targets-heading a {
-  font-weight: 500;
-  text-decoration: none;
+.application-targets-foot code {
+  overflow-wrap: anywhere;
 }
 
-.target-table th {
-  position: static;
-  background: var(--surface);
+.application-targets-foot > a {
+  margin-left: var(--space-3);
 }
 
-.target-table td {
-  height: 40px;
-  font-size: var(--text-xs);
-}
+@media (max-width: 1280px) {
+  .application-matrix .matrix-name {
+    width: auto;
+  }
 
-.target-table tr > td:first-child {
-  box-shadow: inset 3px 0 0 transparent;
-}
-
-.target-table tr.target-row:not([data-tone='idle']) > td:first-child {
-  box-shadow: inset 3px 0 0 var(--tone-solid);
+  /* The reason drops under the version instead of widening its column. */
+  .release-link {
+    flex-wrap: wrap;
+    gap: 0 var(--space-2);
+    align-content: center;
+    padding-block: var(--space-1);
+  }
 }
 
 @media (max-width: 640px) {
-  .application-filter-row > .field {
-    flex: 1 1 140px;
+  .applications-page .toolbar-search {
+    flex: 1 0 100%;
+    max-width: none;
   }
 
-  .application-filter-row .select {
-    width: 100%;
+  .matrix-key > p {
+    padding-top: 0;
   }
 
-  .application-tiles-frame {
-    padding: var(--space-3);
+  .matrix-key + .row-list {
+    border-top: 1px solid var(--border);
   }
 
-  .status-strip-bar {
-    display: none;
+  .application-matrix > li {
+    padding-block: var(--space-1);
+  }
+
+  .application-matrix .application-name {
+    display: flex;
+    align-items: center;
+    min-height: 36px;
+    font-size: var(--text-sm);
+  }
+
+  /* Fixed tracks, so versions and glyphs line up from one row to the next. */
+  .release-link {
+    display: grid;
+    gap: var(--space-2);
+    grid-template-columns: 44px 84px 36px minmax(0, 1fr);
+    margin-inline: calc(var(--inset) * -1);
+    padding-inline: var(--inset);
+  }
+
+  .release-environment {
+    overflow: hidden;
+    color: var(--text-muted);
+    text-overflow: ellipsis;
+  }
+
+  .release-region {
+    grid-column: 2 / -1;
+    margin: calc(var(--space-2) * -1) 0 var(--space-2);
+  }
+
+  .application-row {
+    display: flex;
+    gap: var(--space-2);
+    align-items: flex-start;
+  }
+
+  .application-row-copy {
+    display: grid;
+    flex: 1;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .application-row-line {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--space-3);
+    align-items: center;
+    justify-content: space-between;
+    min-width: 0;
+  }
+
+  .application-row-scope {
+    margin-right: auto;
+  }
+
+  .application-targets {
+    margin-top: var(--space-2);
+    --inset: 0px;
+  }
+
+  .application-targets-foot > a {
+    flex-basis: 100%;
+    margin-left: 0;
+  }
+
+  .target-line {
+    display: grid;
+    gap: 2px;
+    overflow-wrap: anywhere;
   }
 }

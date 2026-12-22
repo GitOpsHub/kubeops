@@ -34,12 +34,7 @@ function rowNames() {
   return within(table)
     .getAllByRole('row')
     .slice(1)
-    .map(
-      (row) =>
-        within(row)
-          .getAllByRole('button')[0]
-          .textContent?.match(/^[a-z]+/)?.[0],
-    )
+    .map((row) => within(row).getAllByRole('link')[0].textContent)
 }
 
 afterEach(() => {
@@ -51,7 +46,7 @@ describe('cluster filters', () => {
     const { fetchMock } = mockAPI({ clusters: fleet })
     const user = userEvent.setup()
     renderApp('/clusters')
-    await screen.findByRole('button', { name: /^alpha/ })
+    await screen.findByRole('link', { name: 'alpha' })
     expect(lastClusterRequest(fetchMock).has('sort')).toBe(false)
 
     await user.click(screen.getByRole('button', { name: 'Nodes' }))
@@ -80,36 +75,29 @@ describe('cluster filters', () => {
     const { fetchMock } = mockAPI({ clusters: fleet })
     renderApp('/clusters?search=bra&source=aws-platform&status=degraded&sort=name&order=desc')
 
-    expect(await screen.findByRole('button', { name: /^bravo/ })).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'bravo' })).toBeInTheDocument()
     const params = lastClusterRequest(fetchMock)
     expect(params.get('search')).toBe('bra')
     expect(params.get('source')).toBe('aws-platform')
     expect(params.get('status')).toBe('degraded')
     expect(params.get('sort')).toBe('name')
     expect(params.get('order')).toBe('desc')
-    expect(
-      screen.getByRole('searchbox', { name: 'Search all clusters across providers' }),
-    ).toHaveValue('bra')
+    expect(screen.getByRole('searchbox', { name: 'Search clusters' })).toHaveValue('bra')
     expect(screen.getByRole('button', { name: /^Source AWS Platform/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /^Status Degraded/ })).toBeInTheDocument()
-    // A degraded cluster keeps its provider's word in the health column.
-    const row = screen.getByRole('button', { name: /^bravo/ }).closest('tr')!
-    expect(within(row).getByText('degraded')).toBeInTheDocument()
+    // A degraded cluster keeps its provider's word in the status column.
+    const row = screen.getByRole('link', { name: 'bravo' }).closest('tr')!
+    expect(within(row).getByText('Degraded')).toBeInTheDocument()
   })
 
   it('opens a command-palette link with the name in the global search', async () => {
     const { fetchMock } = mockAPI({ clusters: fleet })
     renderApp('/clusters?search=charlie')
 
-    expect(await screen.findByRole('button', { name: /^charlie/ })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /^alpha/ })).not.toBeInTheDocument()
-    expect(
-      screen.getByRole('searchbox', { name: 'Search all clusters across providers' }),
-    ).toHaveValue('charlie')
-    expect(screen.getByRole('button', { name: 'All, 6 clusters' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    )
+    expect(await screen.findByRole('link', { name: 'charlie' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'alpha' })).not.toBeInTheDocument()
+    expect(screen.getByRole('searchbox', { name: 'Search clusters' })).toHaveValue('charlie')
+    expect(screen.getByRole('radio', { name: 'All, 6 clusters' })).toBeChecked()
     expect(clusterRequests(fetchMock).every((url) => !url.searchParams.has('provider'))).toBe(true)
   })
 
@@ -117,32 +105,32 @@ describe('cluster filters', () => {
     const { fetchMock } = mockAPI({ clusters: fleet })
     const user = userEvent.setup()
     renderApp('/clusters')
-    await screen.findByRole('button', { name: /^alpha/ })
+    await screen.findByRole('link', { name: 'alpha' })
     expect(screen.queryByRole('combobox', { name: 'Source' })).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: /^Source All sources/ }))
     await user.click(await screen.findByRole('menuitemradio', { name: 'Azure Platform' }))
 
     await waitFor(() => expect(lastClusterRequest(fetchMock).get('source')).toBe('azure-platform'))
-    expect(await screen.findByRole('button', { name: /^charlie/ })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /^alpha/ })).not.toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'charlie' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'alpha' })).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Reset filters' }))
     await waitFor(() => expect(lastClusterRequest(fetchMock).has('source')).toBe(false))
-    expect(await screen.findByRole('button', { name: /^alpha/ })).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'alpha' })).toBeInTheDocument()
   })
 
   it('filters by status and shows removed clusters on request', async () => {
     const { fetchMock } = mockAPI({ clusters: fleet })
     const user = userEvent.setup()
     renderApp('/clusters')
-    await screen.findByRole('button', { name: /^alpha/ })
-    expect(screen.queryByRole('button', { name: /^delta/ })).not.toBeInTheDocument()
+    await screen.findByRole('link', { name: 'alpha' })
+    expect(screen.queryByRole('link', { name: 'delta' })).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('switch', { name: 'Show removed' }))
     await waitFor(() => expect(lastClusterRequest(fetchMock).get('includeRemoved')).toBe('true'))
-    const removed = (await screen.findByRole('button', { name: /^delta/ })).closest('tr')!
-    expect(within(removed).getByText('removed')).toBeInTheDocument()
+    const removed = (await screen.findByRole('link', { name: 'delta' })).closest('tr')!
+    expect(within(removed).getByText('Removed')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: /^Status Any status/ }))
     await user.click(await screen.findByRole('menuitemradio', { name: 'Degraded' }))
@@ -154,14 +142,96 @@ describe('cluster filters', () => {
     const { fetchMock } = mockAPI({ clusters: fleet })
     const user = userEvent.setup()
     renderApp('/clusters?source=aws-platform')
-    await screen.findByRole('button', { name: /^alpha/ })
+    await screen.findByRole('link', { name: 'alpha' })
 
-    await user.click(screen.getByRole('button', { name: 'EKS, 1 cluster' }))
+    await user.click(screen.getByRole('radio', { name: 'EKS, 1 cluster' }))
     await waitFor(() => expect(lastClusterRequest(fetchMock).get('provider')).toBe('aws'))
     expect(lastClusterRequest(fetchMock).get('source')).toBe('aws-platform')
 
-    await user.click(screen.getByRole('button', { name: 'AKS, 3 clusters' }))
+    await user.click(screen.getByRole('radio', { name: 'AKS, 3 clusters' }))
     await waitFor(() => expect(lastClusterRequest(fetchMock).get('provider')).toBe('azure'))
     expect(lastClusterRequest(fetchMock).has('source')).toBe(false)
+  })
+
+  it('keeps the search when switching provider, and counts the result against the fleet', async () => {
+    const { fetchMock } = mockAPI({ clusters: fleet })
+    const user = userEvent.setup()
+    renderApp('/clusters')
+    await screen.findByRole('link', { name: 'alpha' })
+    expect(await screen.findByText('3 clusters')).toBeInTheDocument()
+
+    await user.type(screen.getByRole('searchbox', { name: 'Search clusters' }), 'char')
+    await waitFor(() => expect(rowNames()).toEqual(['charlie']))
+    expect(await screen.findByText('1 of 6 clusters')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('radio', { name: 'AKS, 3 clusters' }))
+    await waitFor(() => expect(lastClusterRequest(fetchMock).get('provider')).toBe('azure'))
+    expect(lastClusterRequest(fetchMock).get('search')).toBe('char')
+  })
+})
+
+describe('cluster list on a phone', () => {
+  it('sorts from a menu, since it has no column headers', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: 390 <= Number(/max-width:\s*(\d+)px/.exec(query)?.[1] ?? 0),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }))
+    try {
+      const { fetchMock } = mockAPI({ clusters: fleet })
+      const user = userEvent.setup()
+      renderApp('/clusters')
+      await screen.findByRole('link', { name: 'alpha' })
+      expect(screen.queryByRole('columnheader')).not.toBeInTheDocument()
+
+      await user.click(screen.getByRole('button', { name: 'Sort Name, A to Z' }))
+      await user.click(await screen.findByRole('menuitemradio', { name: 'Most nodes first' }))
+      await waitFor(() => expect(lastClusterRequest(fetchMock).get('sort')).toBe('nodes'))
+      expect(lastClusterRequest(fetchMock).get('order')).toBe('desc')
+
+      await user.click(screen.getByRole('button', { name: 'Sort Most nodes first' }))
+      await user.click(await screen.findByRole('menuitemradio', { name: 'Name, A to Z' }))
+      await waitFor(() => expect(lastClusterRequest(fetchMock).has('sort')).toBe(false))
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+})
+
+describe('cluster pages', () => {
+  it('returns to the last real page from a page past the end', async () => {
+    const { fetchMock } = mockAPI({
+      clusters: Array.from({ length: 30 }, (_, index) =>
+        buildCluster('active', { id: `c-${index}`, name: `cluster-${index}` }),
+      ),
+    })
+    renderApp('/clusters?page=9')
+
+    await waitFor(() => expect(lastClusterRequest(fetchMock).get('page')).toBe('2'))
+    expect(await screen.findAllByRole('link', { name: /^cluster-/ })).toHaveLength(5)
+    expect(screen.queryByText('No clusters discovered yet')).not.toBeInTheDocument()
+  })
+
+  it('still says so when nothing has been discovered', async () => {
+    mockAPI({ clusters: [] })
+    renderApp('/clusters?page=9')
+    expect(await screen.findByText('No clusters discovered yet')).toBeInTheDocument()
+  })
+})
+
+describe('steady-state filters', () => {
+  it('names whose word each one is, in the menu and on the button', async () => {
+    const { fetchMock } = mockAPI({ clusters: fleet })
+    const user = userEvent.setup()
+    renderApp('/clusters')
+    await screen.findByRole('link', { name: 'alpha' })
+
+    await user.click(screen.getByRole('button', { name: /^Status Any status/ }))
+    expect(await screen.findByRole('menuitemradio', { name: 'Running (GKE)' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitemradio', { name: 'Succeeded (AKS)' })).toBeInTheDocument()
+    await user.click(screen.getByRole('menuitemradio', { name: 'Active (EKS)' }))
+    await waitFor(() => expect(lastClusterRequest(fetchMock).get('status')).toBe('active'))
+    expect(screen.getByRole('button', { name: 'Status Active (EKS)' })).toBeInTheDocument()
   })
 })

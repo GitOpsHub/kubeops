@@ -1,39 +1,18 @@
 import { useCallback, useEffect, useMemo } from 'react'
 import { Link, useOutletContext, useParams, useSearchParams } from 'react-router-dom'
-import { isLoggableKind, isMultiPodKind, type LogResourceRef } from '../../api/argo'
+import { isMultiPodKind, type LogResourceRef } from '../../api/argo'
 import { ApiError } from '../../api/client'
-import {
-  getApplicationOnboarding,
-  getTargetResources,
-  type ResourceNode,
-} from '../../api/onboarding'
-import { LogsIcon } from '../../components/icons'
+import { getApplicationOnboarding, getTargetResources } from '../../api/onboarding'
 import { buttonClass } from '../../components/ui/button-class'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { ErrorState } from '../../components/ui/ErrorState'
 import { LoadingState } from '../../components/ui/LoadingState'
-import { PageHeader } from '../../components/ui/PageHeader'
 import { usePolledResource } from '../../hooks/usePolledResource'
 import type { AppShellContext } from '../../lib/app-shell'
+import { loggableResources, resourceKey } from './loggable'
+import { LogPicker, ResourcePicker } from './LogPicker'
 import { LogViewer } from './LogViewer'
 import './log-viewer.css'
-
-// Workloads first: "all pods of the Deployment" is usually what is wanted.
-const kindOrder = ['Deployment', 'StatefulSet', 'DaemonSet', 'Job', 'ReplicaSet', 'Pod']
-
-function resourceKey(ref: LogResourceRef) {
-  return `${ref.kind}/${ref.namespace ?? ''}/${ref.name}`
-}
-
-function loggableResources(nodes: ResourceNode[]) {
-  return nodes
-    .filter((node) => isLoggableKind(node.kind))
-    .sort(
-      (left, right) =>
-        kindOrder.indexOf(left.kind) - kindOrder.indexOf(right.kind) ||
-        left.name.localeCompare(right.name),
-    )
-}
 
 /**
  * The log viewer with the whole window to itself. Everything that picks what
@@ -97,20 +76,13 @@ export function LogsPage() {
     setParams(search, { replace: true })
   }
 
-  const back = { to: `/applications/${encodeURIComponent(id)}`, label: recordName ?? 'Back' }
+  const applicationHref = `/applications/${encodeURIComponent(id)}`
+  const title = <h1 className="logs-title">Logs</h1>
 
-  if (recordQuery.loading) {
+  if (!record) {
     return (
-      <div className="logs-page">
-        <LoadingState label="Loading application…" shape="none" />
-      </div>
-    )
-  }
-
-  if (missing || (!record && recordQuery.error)) {
-    return (
-      <div className="logs-page">
-        <PageHeader title="Logs" back={{ to: '/applications', label: 'Applications' }} />
+      <div className="page page--sheet page--fill">
+        <div className="log-context">{title}</div>
         {missing ? (
           <EmptyState
             title="Application not found"
@@ -121,75 +93,39 @@ export function LogsPage() {
               </Link>
             }
           />
-        ) : (
+        ) : recordQuery.error ? (
           <ErrorState
+            titleAs="h2"
             title="The application could not be loaded"
-            message={recordQuery.error?.message}
+            message={recordQuery.error.message}
             onRetry={() => void recordQuery.reload()}
           />
+        ) : (
+          <LoadingState label="Loading application…" shape="none" />
         )}
       </div>
     )
   }
 
-  if (!record) return null
-
-  const pickers = (
+  // Read together these are where the logs come from: application, cluster,
+  // resource, and then the container, which the viewer adds.
+  const path = (
     <>
+      <span className="logs-page-start">
+        {title}
+        <Link to={applicationHref}>{record.name}</Link>
+      </span>
       {targets.length > 1 ? (
-        <label className="log-field">
-          <span>Target</span>
-          <select
-            className="select"
-            value={targetId}
-            onChange={(event) => pick({ target: event.target.value })}
-          >
-            {targets.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.clusterName} · {item.region}
-              </option>
-            ))}
-          </select>
-        </label>
-      ) : (
-        target && (
-          <span className="log-resource">
-            <span className="log-resource-kind">Target</span>
-            <span className="log-resource-name">{target.clusterName}</span>
-          </span>
-        )
-      )}
-      <label className="log-field">
-        <span>Resource</span>
-        <select
-          className="select"
-          value={resource ? resourceKey(resource) : ''}
-          disabled={resourcesQuery.loading && !resource}
-          onChange={(event) => {
-            const chosen = candidates.find((node) => resourceKey(node) === event.target.value)
-            if (chosen) pick({ target: targetId, resource: chosen })
-          }}
-        >
-          {resource && !candidates.some((node) => resourceKey(node) === resourceKey(resource)) && (
-            <option value={resourceKey(resource)}>
-              {resource.kind} {resource.name}
+        <LogPicker label="Target" value={targetId} onChange={(target) => pick({ target })}>
+          {targets.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.clusterName}
             </option>
-          )}
-          {kindOrder
-            .filter((item) => candidates.some((node) => node.kind === item))
-            .map((item) => (
-              <optgroup key={item} label={item}>
-                {candidates
-                  .filter((node) => node.kind === item)
-                  .map((node) => (
-                    <option key={node.uid} value={resourceKey(node)}>
-                      {node.name}
-                    </option>
-                  ))}
-              </optgroup>
-            ))}
-        </select>
-      </label>
+          ))}
+        </LogPicker>
+      ) : (
+        target && <span>{target.clusterName}</span>
+      )}
     </>
   )
 
@@ -197,11 +133,10 @@ export function LogsPage() {
   if (!target) {
     body = (
       <EmptyState
-        icon={<LogsIcon />}
         title="No deployment targets"
         description="This application is not deployed to any cluster, so there are no logs to read."
         action={
-          <Link className={buttonClass('secondary', 'sm')} to={back.to}>
+          <Link className={buttonClass('secondary', 'sm')} to={applicationHref}>
             Back to {record.name}
           </Link>
         }
@@ -225,7 +160,16 @@ export function LogsPage() {
             { replace: true },
           )
         }
-        pickers={pickers}
+        pickers={
+          <>
+            {path}
+            <ResourcePicker
+              resource={resource}
+              candidates={candidates}
+              onPick={(next) => pick({ target: targetId, resource: next })}
+            />
+          </>
+        }
       />
     )
   } else if (resourcesQuery.loading) {
@@ -241,11 +185,10 @@ export function LogsPage() {
   } else {
     body = (
       <EmptyState
-        icon={<LogsIcon />}
         title="Nothing to read logs from"
-        description={`Argo CD reports no pods or workloads on ${target.clusterName} yet. Deploy the application, then come back.`}
+        description={`Argo CD reports no pods or workloads on ${target.clusterName} yet. Sync the application, then come back.`}
         action={
-          <Link className={buttonClass('secondary', 'sm')} to={back.to}>
+          <Link className={buttonClass('secondary', 'sm')} to={applicationHref}>
             Back to {record.name}
           </Link>
         }
@@ -254,15 +197,10 @@ export function LogsPage() {
   }
 
   return (
-    <div className="logs-page">
-      <PageHeader
-        title="Logs"
-        description={`${record.name} · ${record.environment} · ${record.region}`}
-        back={back}
-      />
-      <section className="logs-page-panel" aria-label="Log viewer">
-        {body}
-      </section>
-    </div>
+    <section className="page page--sheet page--fill" aria-label="Log viewer">
+      {/* The viewer draws the path itself, so it is there for every state. */}
+      {!(target && resource) && <div className="log-context">{path}</div>}
+      {body}
+    </section>
   )
 }

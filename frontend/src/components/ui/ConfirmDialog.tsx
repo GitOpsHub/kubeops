@@ -1,5 +1,4 @@
 import { useId, useState, type ReactNode } from 'react'
-import { WarningIcon } from '../icons'
 import { Button } from './Button'
 import { Dialog, DialogDescription } from './Dialog'
 import { DialogBody, DialogFooter, DialogHeader } from './DialogParts'
@@ -20,8 +19,8 @@ type Props = {
   onConfirm: () => void
   submitting?: boolean
   /**
-   * Destructive: announces as an alertdialog, draws the confirm button in
-   * danger red, and marks the header with a warning glyph.
+   * Destructive: announces as an alertdialog and fills the confirm button with
+   * the error colour.
    */
   danger?: boolean
   /**
@@ -67,12 +66,7 @@ export function ConfirmDialog({
       // The dialog stays put until the request resolves.
       dismissible={!submitting}
     >
-      <DialogHeader
-        title={title}
-        kicker={kicker}
-        icon={danger ? <WarningIcon /> : undefined}
-        className={danger ? 'dialog-header--danger' : undefined}
-      />
+      <DialogHeader title={title} kicker={kicker} />
       <DialogBody>
         <DialogDescription asChild>
           <p>{description}</p>
@@ -85,7 +79,7 @@ export function ConfirmDialog({
             </label>
             <input
               id={inputId}
-              className={armed ? 'input confirm-input is-armed' : 'input confirm-input'}
+              className="input"
               autoFocus
               type="text"
               autoComplete="off"

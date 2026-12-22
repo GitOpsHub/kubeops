@@ -1,6 +1,7 @@
 import { parse, YAMLParseError } from 'yaml'
 import type { Cluster } from '../../api/inventory'
 import type { OnboardingDefaults } from '../../api/onboarding'
+import { providers } from '../../lib/providers'
 import { dnsLabel } from './onboarding-plan'
 
 /**
@@ -14,32 +15,25 @@ export const wizardSteps = [
     id: 'application',
     label: 'Application',
     title: 'Name the application',
-    description:
-      'The name becomes the namespace, the Argo CD application, and the values repository.',
-  },
-  {
-    id: 'scope',
-    label: 'Scope',
-    title: 'Choose where it belongs',
-    description: 'Environment and region are part of the release identity.',
+    description: 'Name, environment and region together identify one release.',
   },
   {
     id: 'targets',
     label: 'Targets',
     title: 'Pick target clusters',
-    description: 'The clusters this release deploys to through their Argo CD.',
+    description: 'The release is deployed to each one through its Argo CD.',
   },
   {
     id: 'values',
     label: 'Values',
     title: 'Adjust values',
-    description: 'The chart defaults are used as-is; the region can override individual keys.',
+    description: 'The chart defaults apply as they are; override single keys for the region here.',
   },
   {
     id: 'review',
     label: 'Review',
     title: 'Review and onboard',
-    description: 'Onboarding commits values to GitHub and creates the Argo CD application.',
+    description: '',
   },
 ] as const
 
@@ -49,8 +43,8 @@ export type FieldErrors = Partial<Record<FieldId, string>>
 
 export const fieldSteps: Record<FieldId, StepId> = {
   name: 'application',
-  environment: 'scope',
-  region: 'scope',
+  environment: 'application',
+  region: 'application',
   clusters: 'targets',
   values: 'values',
 }
@@ -72,6 +66,11 @@ export type WizardDraft = {
   region: string
   clusterIds: string[]
   regionValues: Record<string, string>
+  /**
+   * Regions whose override was typed but not kept across a reload. Only the
+   * region's name is stored, never the text.
+   */
+  lostOverrides: string[]
   showAllClusters: boolean
   step: StepId
 }
@@ -83,6 +82,7 @@ export function emptyDraft(environment = 'dev', region = 'us-east-1'): WizardDra
     region,
     clusterIds: [],
     regionValues: {},
+    lostOverrides: [],
     showAllClusters: false,
     step: 'application',
   }
@@ -134,9 +134,19 @@ export function checkMapping(yamlText: string, label: string): MappingCheck {
   }
 }
 
+/** The chosen region had an override before a reload, and nothing has replaced it. */
+export function overrideLost(draft: WizardDraft) {
+  return draft.lostOverrides.includes(draft.region)
+}
+
 export function overrideError(draft: WizardDraft) {
   const override = draft.regionValues[draft.region]
-  if (!override?.trim()) return ''
+  if (!override?.trim()) {
+    // Going on would quietly onboard without what the operator typed.
+    return overrideLost(draft)
+      ? 'This override was not saved with the draft. Enter it again, or use the chart defaults.'
+      : ''
+  }
   return checkMapping(override, `${draft.region} values`).error
 }
 
@@ -149,12 +159,6 @@ export function validateStep(step: StepId, draft: WizardDraft): FieldErrors {
       if (message) errors.name = message
       break
     }
-    case 'scope':
-      // A longer scope can push an accepted name over the DNS limit.
-      if (draft.name && draft.name.length > maxNameLength(draft.environment, draft.region)) {
-        errors.environment = `This scope leaves room for ${maxNameLength(draft.environment, draft.region)} characters; shorten the application name or pick a shorter scope.`
-      }
-      break
     case 'targets':
       if (draft.clusterIds.length === 0) errors.clusters = 'Select at least one target cluster.'
       break
@@ -188,12 +192,31 @@ export function clusterInRegion(cluster: Pick<Cluster, 'location'>, region: stri
   return cluster.location === region || cluster.location.startsWith(region)
 }
 
+/** Provider, then source, region, and name: neighbours are alike. */
+export function compareClusters(a: Cluster, b: Cluster) {
+  return (
+    providers.indexOf(a.provider) - providers.indexOf(b.provider) ||
+    a.sourceName.localeCompare(b.sourceName) ||
+    a.location.localeCompare(b.location) ||
+    a.name.localeCompare(b.name)
+  )
+}
+
 export function matchesSearch(cluster: Cluster, search: string) {
   const needle = search.trim().toLowerCase()
   if (!needle) return true
   return [cluster.name, cluster.sourceName, cluster.location, cluster.provider].some((value) =>
     value.toLowerCase().includes(needle),
   )
+}
+
+/* Wording ------------------------------------------------------------------ */
+
+/** The backend's messages start lower-case; a field error reads as a sentence. */
+export function sentence(message: string) {
+  const trimmed = message.trim()
+  const capitalised = trimmed.charAt(0).toUpperCase() + trimmed.slice(1)
+  return /[.!?]$/.test(capitalised) ? capitalised : `${capitalised}.`
 }
 
 /* Draft persistence -------------------------------------------------------- */
@@ -207,7 +230,7 @@ function isStep(value: unknown): value is StepId {
 /**
  * A draft from this tab's session, or null. Storage can be missing or hold
  * junk. Values overrides are never read back, even from a draft an older
- * build stored: they are not persisted (see saveDraft).
+ * build stored: they are not persisted (see saveDraft), only noted as lost.
  */
 export function loadDraft(): WizardDraft | null {
   try {
@@ -220,7 +243,14 @@ export function loadDraft(): WizardDraft | null {
       clusterIds: Array.isArray(stored.clusterIds)
         ? stored.clusterIds.filter((id): id is string => typeof id === 'string')
         : [],
+      lostOverrides: [
+        ...new Set([
+          ...(Array.isArray(stored.lostOverrides) ? stored.lostOverrides : []),
+          ...overriddenRegions(stored.regionValues),
+        ]),
+      ].filter((region): region is string => typeof region === 'string'),
       showAllClusters: stored.showAllClusters === true,
+      // Includes `scope`, a step of its own before it joined Application.
       step: isStep(stored.step) ? stored.step : 'application',
     }
     if (typeof stored.environment === 'string') draft.environment = stored.environment
@@ -231,10 +261,17 @@ export function loadDraft(): WizardDraft | null {
   }
 }
 
+function overriddenRegions(regionValues: unknown) {
+  return Object.entries(regionValues ?? {})
+    .filter(([, value]) => typeof value === 'string' && value.trim())
+    .map(([region]) => region)
+}
+
 export function hasDraftContent(draft: WizardDraft) {
   return (
     draft.name !== '' ||
     draft.clusterIds.length > 0 ||
+    draft.lostOverrides.length > 0 ||
     Object.values(draft.regionValues).some((value) => value.trim())
   )
 }
@@ -242,10 +279,15 @@ export function hasDraftContent(draft: WizardDraft) {
 /**
  * Keeps the draft for the rest of the tab's session, minus its values
  * overrides: operators paste secrets into values despite the warning, and
- * browser storage is readable by any script on the origin.
+ * browser storage is readable by any script on the origin. Which regions had
+ * one is kept, so a reload asks for it again instead of dropping it unsaid.
  */
 export function saveDraft(draft: WizardDraft) {
-  const persisted: WizardDraft = { ...draft, regionValues: {} }
+  const persisted: WizardDraft = {
+    ...draft,
+    regionValues: {},
+    lostOverrides: [...new Set([...draft.lostOverrides, ...overriddenRegions(draft.regionValues)])],
+  }
   try {
     if (hasDraftContent(persisted)) {
       window.sessionStorage.setItem(draftStorageKey, JSON.stringify(persisted))

@@ -1,6 +1,7 @@
 import type { ArgoAppStatus, ValuesRevision } from '../../api/argo'
 import type { ApplicationDeployment } from '../../api/onboarding'
 import { valuesRevisionOf } from './operation-phases'
+import { nameList } from './sync-summary'
 
 /**
  * Which values-file commit each cluster is running.
@@ -105,4 +106,21 @@ export function deploysByCommit(
     }
   }
   return result
+}
+
+/**
+ * Where a commit runs, in words, or when it last did. Empty for a commit no
+ * cluster has deployed, as far as Argo CD's history goes back.
+ */
+export function deployState(deploys: CommitDeploy[], targetCount: number) {
+  const live = deploys.filter((deploy) => deploy.live)
+  if (live.length > 0) {
+    const where =
+      live.length === targetCount && targetCount > 1
+        ? `all ${targetCount} clusters`
+        : nameList(live.map((deploy) => deploy.clusterName))
+    return { live: true, text: `Live on ${where}`, at: null }
+  }
+  const at = deploys.map((deploy) => deploy.at ?? '').sort((a, b) => b.localeCompare(a))[0]
+  return at ? { live: false, text: 'Deployed', at } : null
 }

@@ -25,12 +25,12 @@ export type MatchRange = { start: number; end: number }
 export type Match = MatchRange & { row: number }
 
 /** Every match in display order, as the row it is on and its offsets. */
-export function findMatches(lines: LogLine[], pattern: RegExp | null): Match[] {
+export function findMatches(texts: string[], pattern: RegExp | null): Match[] {
   const matches: Match[] = []
   if (!pattern) return matches
-  for (let row = 0; row < lines.length && matches.length < maxMatches; row += 1) {
+  for (let row = 0; row < texts.length && matches.length < maxMatches; row += 1) {
     pattern.lastIndex = 0
-    const message = lines[row].message
+    const message = texts[row]
     let found: RegExpExecArray | null
     while ((found = pattern.exec(message)) && matches.length < maxMatches) {
       // A pattern such as `a*` matches the empty string; step past it rather
@@ -43,17 +43,6 @@ export function findMatches(lines: LogLine[], pattern: RegExp | null): Match[] {
     }
   }
   return matches
-}
-
-/** Maps pods onto the six chart hues, stably, so a pod keeps its colour. */
-export function podHue(podName: string) {
-  // FNV-1a: pod names differ only in a short suffix, and a weaker hash sends
-  // sibling pods to the same hue.
-  let hash = 0x811c9dc5
-  for (let index = 0; index < podName.length; index += 1) {
-    hash = Math.imul(hash ^ podName.charCodeAt(index), 0x01000193)
-  }
-  return ((hash >>> 0) % 6) + 1
 }
 
 /** The pod column never grows past this; longer suffixes keep their tail. */
@@ -101,6 +90,67 @@ export function formatLogTime(timestamp?: string) {
     `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}` +
     `.${pad(date.getMilliseconds(), 3)}`
   )
+}
+
+/** A line as it is read: `fieldsAt` is where its muted `key=value` tail starts. */
+export type DisplayLine = { text: string; fieldsAt: number; levelWord: string }
+
+const messageKeys = ['msg', 'message']
+// Shown in the time column and as the level word, so not repeated as fields.
+const timeKeys = ['time', 'ts', 'timestamp', '@timestamp']
+const levelKeys = ['level', 'severity', 'lvl', 'loglevel', 'log.level', 'levelname']
+const levelWords: Partial<Record<LogLevel, string>> = { error: 'Error', warn: 'Warn' }
+const ownLevelWord = /\b(fatal|panic|crit|critical|error|err|warn|warning)\b/i
+
+function fieldValue(value: unknown) {
+  if (typeof value === 'string')
+    return /[\s"=]/.test(value) || !value ? JSON.stringify(value) : value
+  return JSON.stringify(value) ?? ''
+}
+
+function describeLine(line: LogLine): DisplayLine {
+  const { json } = line
+  if (json) {
+    const messageKey = messageKeys.find((key) => typeof json[key] === 'string' && json[key])
+    const text = messageKey ? String(json[messageKey]) : ''
+    const hidden = [messageKey, ...(line.timestamp ? timeKeys : [])]
+    const fields = Object.entries(json)
+      .filter(([key]) => !hidden.includes(key))
+      // An info or debug level has no word of its own, so it stays a field.
+      .filter(([key]) => !(line.level && levelWords[line.level] && levelKeys.includes(key)))
+      .map(([key, value]) => `${key}=${fieldValue(value)}`)
+      .join(' ')
+    return {
+      text: [text, fields].filter(Boolean).join('  '),
+      fieldsAt: text.length,
+      levelWord: (line.level && levelWords[line.level]) ?? '',
+    }
+  }
+  return sourceLine(line)
+}
+
+/** The line exactly as logged, with a level word only when it has none. */
+function sourceLine(line: LogLine): DisplayLine {
+  const word = (line.level && levelWords[line.level]) ?? ''
+  return {
+    text: line.message,
+    fieldsAt: line.message.length,
+    levelWord: ownLevelWord.test(line.message.slice(0, 80)) ? '' : word,
+  }
+}
+
+// Every new line re-derives the whole list, so each is only described once.
+const described = new WeakMap<LogLine, DisplayLine>()
+
+/** What the viewer shows and searches. Copy and download use the source. */
+export function displayLine(line: LogLine, rawJson = false): DisplayLine {
+  if (rawJson) return sourceLine(line)
+  let display = described.get(line)
+  if (!display) {
+    display = describeLine(line)
+    described.set(line, display)
+  }
+  return display
 }
 
 export function formatLogText(

@@ -1,9 +1,7 @@
-/* Log viewer: a light toolbar over a terminal body that is dark in both
-   themes, like the YAML panes. Sized by its host, so it lays out off its own
-   width (container queries) rather than the viewport's. */
+/* The log viewer: a path, one line of tools, the log, and its state. It fills
+   the box it is given and scrolls only inside the log. */
 
 .log-viewer {
-  container: log-viewer / inline-size;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -13,257 +11,211 @@
 }
 
 .log-viewer.is-fullscreen {
-  width: 100vw;
-  height: 100vh;
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-overlay);
 }
 
-/* Toolbar ------------------------------------------------------------------ */
-
-.log-toolbar {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--border);
-}
-
-.log-toolbar-row {
+.logs-tab {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  align-items: center;
-  min-width: 0;
+  height: max(420px, calc(100dvh - 330px));
 }
 
-.log-toolbar-group {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  align-items: center;
-  min-width: 0;
+.logs-sheet .log-viewer {
+  --inset: var(--space-5);
+  border-top: 1px solid var(--border);
 }
 
-.log-toolbar-actions {
+.logs-title {
+  font-size: var(--text-md);
+}
+
+.logs-page-start {
   display: inline-flex;
-  flex-wrap: wrap;
-  gap: 2px;
+  gap: var(--space-4);
+  align-items: baseline;
+}
+
+/* The path ---------------------------------------------------------------- */
+
+.log-context {
+  display: flex;
+  gap: var(--space-2);
   align-items: center;
+  min-height: var(--row-tall);
+  padding: 0 var(--inset);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+.log-context > * {
+  flex: 0 0 auto;
+}
+
+.log-context > :not(:first-child, .log-context-end)::before {
+  margin-right: var(--space-2);
+  color: var(--text-subtle);
+  content: '/' / '';
+}
+
+.log-context-end {
   margin-left: auto;
 }
 
-.log-field-pair,
-.log-tool-group {
+.log-crumb {
   display: inline-flex;
-  gap: 2px;
   align-items: center;
 }
 
-.log-field-pair {
-  gap: var(--space-2);
+.log-crumb-kind {
+  color: var(--text-muted);
 }
 
-.log-toolbar-divider {
-  width: 1px;
-  height: 18px;
-  margin-inline: var(--space-1);
-  background: var(--border);
-}
-
-.log-resource {
-  display: inline-flex;
-  gap: var(--space-2);
-  align-items: baseline;
-  min-width: 0;
-  max-width: 100%;
-  margin-right: var(--space-2);
-}
-
-.log-resource-kind {
-  color: var(--text-subtle);
+.log-crumb .select {
+  max-width: 300px;
+  padding-left: 6px;
+  background-color: transparent;
+  border-color: transparent;
   font-size: var(--text-xs);
-  font-weight: var(--weight-medium);
-}
-
-.log-resource-name {
-  overflow: hidden;
-  color: var(--text);
-  font-size: var(--text-sm);
   font-weight: var(--weight-semibold);
   text-overflow: ellipsis;
-  white-space: nowrap;
+  field-sizing: content;
 }
 
-.log-field {
-  display: inline-flex;
-  gap: var(--space-2);
+.log-crumb .select:hover:not(:disabled) {
+  border-color: var(--border-control);
+}
+
+/* Tools ------------------------------------------------------------------- */
+
+.log-tools {
+  display: flex;
+  gap: var(--space-3);
   align-items: center;
-  color: var(--text-muted);
-  font-size: var(--text-xs);
-  font-weight: var(--weight-medium);
-  white-space: nowrap;
+  padding: var(--space-2) var(--inset);
+  border-top: 1px solid var(--border);
 }
 
-.log-field .select {
-  width: auto;
-  min-width: 0;
-  max-width: 240px;
-  min-height: 30px;
-  padding-right: var(--space-6);
-  font-size: var(--text-xs);
+.log-viewer > .log-tools:first-child {
+  border-top: 0;
 }
-
-.log-tool {
-  display: inline-flex;
-  flex: 0 0 auto;
-  gap: 6px;
-  align-items: center;
-  justify-content: center;
-  min-width: 30px;
-  min-height: 30px;
-  padding: 0 var(--space-2);
-  color: var(--text-muted);
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  font-size: var(--text-xs);
-  font-weight: var(--weight-medium);
-  white-space: nowrap;
-  transition:
-    background var(--dur-fast) var(--ease-out),
-    color var(--dur-fast) var(--ease-out),
-    border-color var(--dur-fast) var(--ease-out);
-}
-
-.log-tool--icon {
-  padding: 0;
-}
-
-.log-tool svg {
-  width: 15px;
-  height: 15px;
-}
-
-.log-tool:hover:not(:disabled) {
-  color: var(--text);
-  background: var(--surface-hover);
-}
-
-.log-tool:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.log-tool.is-active {
-  color: var(--accent);
-  background: var(--accent-soft);
-  border-color: var(--accent-border);
-}
-
-/* Search ------------------------------------------------------------------- */
 
 .log-search {
-  position: relative;
-  display: inline-flex;
-  flex: 1 1 320px;
+  display: flex;
+  flex: 1;
   gap: 2px;
   align-items: center;
-  min-width: 0;
-  max-width: 560px;
+  min-width: 200px;
+  max-width: 460px;
+  min-height: var(--control);
+  padding: 0 3px 0 10px;
+  background: var(--surface);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-sm);
+}
+
+.log-search:focus-within {
+  outline: 2px solid var(--focus-ring-color);
+  outline-offset: -1px;
+}
+
+.log-search[data-invalid] {
+  border-color: var(--err-solid);
 }
 
 .log-search > svg {
-  position: absolute;
-  left: 10px;
+  flex: 0 0 auto;
   width: 14px;
   height: 14px;
-  color: var(--text-subtle);
-  pointer-events: none;
+  color: var(--text-muted);
 }
 
-.log-search .input {
+.log-search input {
   flex: 1;
-  min-width: 120px;
-  min-height: 30px;
-  padding-left: 30px;
+  min-width: 0;
+  padding: 0 var(--space-1);
+  color: var(--text);
+  background: none;
+  border: 0;
+  outline: none;
   font-size: var(--text-xs);
 }
 
-.log-search[data-invalid] .input {
-  border-color: var(--err-fg);
+.log-search input::-webkit-search-cancel-button {
+  display: none;
 }
 
 .log-search-count {
   flex: 0 0 auto;
-  padding: 0 var(--space-2);
-  color: var(--text-subtle);
-  font-size: var(--text-xs);
+  color: var(--text-muted);
+  font-size: var(--text-2xs);
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
 
 .log-search[data-invalid] .log-search-count {
   color: var(--err-fg);
 }
 
-/* Level chips ---------------------------------------------------------------- */
-
-.log-levels {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
+.log-toggle {
+  display: inline-grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  color: var(--text-muted);
+  background: none;
+  border: 0;
+  border-radius: var(--radius-sm);
 }
 
-.log-level-chip {
+.log-toggle svg {
+  width: 16px;
+  height: 16px;
+}
+
+.log-toggle:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.log-toggle:disabled {
+  opacity: 0.5;
+}
+
+.log-toggle[aria-pressed='true'] {
+  color: var(--text);
+  background: var(--surface-selected);
+  box-shadow: inset 0 0 0 1px var(--border-control);
+}
+
+.log-levels {
+  display: flex;
+  flex: 0 0 auto;
+}
+
+.log-level {
   display: inline-flex;
   gap: 6px;
   align-items: center;
-  min-height: 28px;
+  min-height: calc(var(--control) - 4px);
   padding: 0 var(--space-2);
   color: var(--text-muted);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
   font-size: var(--text-xs);
-  font-weight: var(--weight-medium);
-  transition:
-    background var(--dur-fast) var(--ease-out),
-    border-color var(--dur-fast) var(--ease-out);
+  white-space: nowrap;
 }
 
-.log-level-chip i {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
+.log-level:hover {
+  background: var(--surface-hover);
 }
 
-.log-level-chip[data-level='error'] {
-  --chip-tone: var(--err-solid);
-}
-
-.log-level-chip[data-level='warn'] {
-  --chip-tone: var(--warn-solid);
-}
-
-.log-level-chip[data-level='info'] {
-  --chip-tone: var(--info-solid);
-}
-
-.log-level-chip[data-level='debug'] {
-  --chip-tone: var(--idle-solid);
-}
-
-.log-level-chip i {
-  background: var(--chip-tone);
-}
-
-.log-level-chip:hover {
-  border-color: var(--border-strong);
-}
-
-.log-level-chip.is-active {
+.log-level[aria-pressed='true'] {
   color: var(--text);
   background: var(--surface-selected);
-  border-color: var(--accent-border);
+  border-color: var(--border-control);
+  font-weight: var(--weight-semibold);
 }
 
 .log-level-count {
@@ -271,205 +223,198 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Body ------------------------------------------------------------------------ */
+.log-tools-end {
+  display: flex;
+  flex: 0 0 auto;
+  gap: var(--space-2);
+  align-items: center;
+  margin-left: auto;
+}
+
+.log-view-menu {
+  display: grid;
+  grid-template-columns: 170px 270px;
+  max-width: calc(100vw - 16px);
+  max-height: var(--radix-dropdown-menu-content-available-height);
+  overflow-y: auto;
+}
+
+.log-view-menu .menu-item {
+  min-height: 28px;
+}
+
+.log-view-menu-column + .log-view-menu-column {
+  padding-left: var(--space-1);
+  margin-left: var(--space-1);
+  border-left: 1px solid var(--border);
+}
+
+.log-view-menu .menu-separator {
+  margin-inline: 0;
+}
+
+/* The log ----------------------------------------------------------------- */
 
 .log-body {
   position: relative;
+  display: flex;
   flex: 1;
-  min-height: 240px;
+  flex-direction: column;
+  min-height: 0;
   background: var(--code-bg);
+  border-block: 1px solid var(--border);
 }
 
 .log-scroll {
-  position: absolute;
-  inset: 0;
+  flex: 1;
+  min-height: 0;
   padding: var(--space-2) 0;
   overflow: auto;
+  overscroll-behavior: contain;
   color: var(--code-fg);
   font-family: var(--font-mono);
-  font-size: var(--text-xs);
+  font-size: var(--text-2xs);
   line-height: 20px;
-  overscroll-behavior: contain;
-  tab-size: 4;
 }
 
 .log-scroll:focus-visible {
   outline-offset: -2px;
 }
 
-.log-virtual {
+/* As wide as the longest line, so a tint reaches the end of the scroll. */
+.log-rows {
   position: relative;
+  width: max-content;
   min-width: 100%;
 }
 
-.log-virtual > .log-row {
+.log-row {
+  display: flex;
+  gap: var(--space-3);
+  min-width: 100%;
+  padding: 0 var(--inset);
+}
+
+.is-virtual > .log-row {
   position: absolute;
   top: 0;
   left: 0;
 }
 
-.log-row {
-  --ln-width: 6ch;
-  --ts-width: 13ch;
-  /* LogViewer overrides this from the longest pod label on screen. */
-  --pod-width: 18ch;
-  --row-tone: transparent;
-
-  display: grid;
-  grid-template-columns: var(--ln-width) minmax(0, 1fr);
-  column-gap: var(--space-3);
-  align-items: start;
-  width: max-content;
-  min-width: 100%;
-  padding: 0 var(--space-4) 0 var(--space-2);
-  box-shadow: inset 2px 0 0 var(--row-tone);
-}
-
-.log-scroll.has-timestamps .log-row {
-  grid-template-columns: var(--ln-width) var(--ts-width) minmax(0, 1fr);
-}
-
-.log-scroll.has-pods .log-row {
-  grid-template-columns: var(--ln-width) var(--pod-width) minmax(0, 1fr);
-}
-
-.log-scroll.has-timestamps.has-pods .log-row {
-  grid-template-columns: var(--ln-width) var(--ts-width) var(--pod-width) minmax(0, 1fr);
-}
-
-.is-wrapped .log-row {
+.log-viewer.is-wrapped :is(.log-rows, .log-row) {
   width: 100%;
 }
 
 .log-row:hover {
-  background: color-mix(in srgb, var(--code-fg) 5%, transparent);
+  background: var(--surface-hover);
 }
 
-.log-row--error {
-  --row-tone: var(--log-err);
-
-  background: color-mix(in srgb, var(--log-err) 8%, transparent);
+.log-row[data-level='error'] {
+  background: var(--err-soft);
 }
 
-.log-row--warn {
-  --row-tone: var(--log-warn);
-
-  background: color-mix(in srgb, var(--log-warn) 6%, transparent);
-}
-
-.log-row--info {
-  --row-tone: color-mix(in srgb, var(--log-info) 45%, transparent);
-}
-
-.log-row--debug .log-msg {
-  color: var(--log-debug);
+.log-row[data-level='warn'] {
+  background: var(--warn-soft);
 }
 
 .log-row.is-current {
-  background: color-mix(in srgb, var(--log-highlight) 60%, transparent);
+  box-shadow: inset 3px 0 0 var(--text);
 }
 
-.log-ln {
-  align-self: start;
-  color: var(--code-muted);
-  text-align: right;
-  opacity: 0.7;
-  font-variant-numeric: tabular-nums;
-  user-select: none;
-}
-
-.log-ts {
-  align-self: start;
-  color: var(--code-muted);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-/* Gutter columns pin to the first line of a wrapped message, the way an
-   editor's line numbers do, instead of floating to its middle. */
+.log-time,
 .log-pod {
-  display: inline-flex;
-  align-self: start;
-  height: 20px;
-  gap: 6px;
-  align-items: center;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--code-fg);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.log-pod::before {
   flex: 0 0 auto;
-  width: 8px;
-  height: 8px;
-  background: var(--pod-hue);
-  border-radius: 2px;
-  content: '';
-}
-
-.log-msg {
+  color: var(--code-muted);
   white-space: pre;
 }
 
-.is-wrapped .log-msg {
-  white-space: pre-wrap;
+.log-pod {
+  width: var(--pod-width);
+}
+
+.log-message {
+  flex: 1 0 auto;
+  white-space: pre;
+}
+
+.is-wrapped .log-message {
+  flex: 1;
+  min-width: 0;
   overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.log-level-word {
+  font-weight: var(--weight-semibold);
+}
+
+[data-level='error'] .log-level-word {
+  color: var(--log-err);
+}
+
+[data-level='warn'] .log-level-word {
+  color: var(--log-warn);
+}
+
+.log-fields {
+  color: var(--code-muted);
 }
 
 .log-mark {
-  color: inherit;
+  color: var(--code-fg);
   background: var(--log-highlight);
   border-radius: 2px;
 }
 
 .log-mark.is-active {
-  color: var(--code-bg);
-  background: var(--log-warn);
+  outline: 2px solid var(--text);
 }
 
-/* States over the terminal: connecting, waiting, empty, error. */
-.log-overlay {
+.log-new {
   position: absolute;
-  inset: 0;
-  display: grid;
-  gap: var(--space-2);
-  place-content: center;
-  justify-items: center;
-  padding: var(--space-5);
-  color: var(--code-muted);
-  font-size: var(--text-sm);
-  text-align: center;
-  pointer-events: none;
-}
-
-.log-overlay > * {
-  max-width: 52ch;
-}
-
-.log-overlay strong {
-  color: var(--code-fg);
-  font-size: var(--text-md);
+  right: var(--inset);
+  bottom: var(--space-3);
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  min-height: var(--control);
+  padding: 0 var(--space-3);
+  color: var(--accent-fg);
+  background: var(--accent);
+  border: 0;
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-md);
+  font-size: var(--text-xs);
   font-weight: var(--weight-semibold);
 }
 
-.log-overlay .btn {
-  margin-top: var(--space-2);
-  pointer-events: auto;
+.log-new svg {
+  width: 14px;
+  height: 14px;
 }
 
-.log-overlay--error strong {
-  color: var(--code-err);
+.log-state {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  padding: var(--space-5) var(--inset);
+  font-size: var(--text-xs);
 }
 
-.log-overlay--error {
-  background: var(--code-bg);
+.log-state p {
+  max-width: 64ch;
+  color: var(--text-muted);
+}
+
+/* Lines already read stay below the reason there are no more. */
+.log-state--error:not(:last-child) {
+  border-bottom: 1px solid var(--border);
 }
 
 .log-spin {
-  width: 20px;
-  height: 20px;
+  width: 14px;
+  height: 14px;
+  vertical-align: -2px;
   animation: log-spin 900ms linear infinite;
 }
 
@@ -479,159 +424,108 @@
   }
 }
 
-.log-new-pill {
-  position: absolute;
-  bottom: var(--space-4);
-  left: 50%;
-  z-index: 1;
-  display: inline-flex;
-  gap: var(--space-1);
-  align-items: center;
-  min-height: 30px;
-  padding: 0 var(--space-3);
-  color: var(--text-inverse);
-  background: var(--accent);
-  border: 0;
-  border-radius: var(--radius-pill);
-  box-shadow: var(--shadow-lg);
-  font-size: var(--text-xs);
-  font-weight: var(--weight-semibold);
-  font-variant-numeric: tabular-nums;
-  transform: translateX(-50%);
-  animation: log-pill-in var(--dur-base) var(--ease-out);
-}
-
-.log-new-pill svg {
-  width: 14px;
-  height: 14px;
-}
-
-@keyframes log-pill-in {
-  from {
-    opacity: 0;
-    transform: translate(-50%, 8px);
-  }
-}
-
-/* Status bar ----------------------------------------------------------------- */
-
-.log-statusbar {
+.log-footer {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-4);
+  flex: 0 0 auto;
+  gap: var(--space-4);
   align-items: center;
-  min-height: 34px;
-  padding: var(--space-1) var(--space-4);
+  min-height: 32px;
+  padding: 0 var(--inset);
   color: var(--text-muted);
-  background: var(--surface-sunken);
-  border-top: 1px solid var(--border);
-  font-size: var(--text-xs);
+  font-size: var(--text-2xs);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .log-status {
   display: inline-flex;
-  gap: var(--space-2);
+  gap: 6px;
   align-items: center;
   color: var(--text);
-  font-weight: var(--weight-medium);
+  font-weight: var(--weight-semibold);
+}
+
+.log-footer .link-button {
+  font-size: inherit;
 }
 
 .log-jump {
-  display: inline-flex;
-  gap: var(--space-1);
-  align-items: center;
   margin-left: auto;
-  font-size: var(--text-xs);
 }
 
-/* Narrow hosts: the sheet on a phone, a side panel. Text labels give way to
-   icons and the search takes a full row. */
-@container log-viewer (max-width: 720px) {
-  .log-toolbar {
-    padding-inline: var(--space-3);
+@media (max-width: 960px) {
+  /* One row each: it scrolls sideways instead of taking height from the log. */
+  .log-context,
+  .log-footer {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  /* The search has a row of its own, so View is never pushed out of sight. */
+  .log-tools {
+    flex-wrap: wrap;
   }
 
   .log-search {
-    flex-basis: 100%;
+    flex: 1 0 100%;
     max-width: none;
   }
+}
 
-  .log-toolbar-actions {
-    margin-left: 0;
+@media (max-width: 640px) {
+  .logs-tab {
+    height: max(420px, 72dvh);
   }
 
-  .log-toolbar-group {
-    flex: 1 1 100%;
+  .log-millis,
+  .log-kept,
+  .log-jump kbd {
+    display: none;
   }
 
-  .log-field,
-  .log-field-pair {
-    flex: 1 1 140px;
-    min-width: 0;
+  .log-tools {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
   }
 
-  .log-field-pair .log-field {
-    flex: 1;
+  .log-search {
+    flex: 0 0 260px;
   }
 
-  .log-field .select {
-    flex: 1;
-    width: 100%;
-    /* Room for "10,000" beside the chevron; squeezed further, a select shows
-       only its arrow and the chosen value disappears. */
-    min-width: 88px;
-    max-width: none;
+  .log-search input {
+    /* Below 16px iOS zooms the page when the field is focused. */
+    font-size: 16px;
   }
 
-  .log-field-pair {
-    flex-basis: 200px;
+  .log-toggle {
+    width: 32px;
+    height: 36px;
   }
 
   .log-row {
-    --ts-width: 12ch;
-    --ln-width: 4ch;
+    gap: var(--space-2);
+  }
+
+  .log-view-menu {
+    grid-template-columns: minmax(0, 1fr);
+    width: 300px;
+  }
+
+  .log-view-menu .menu-item {
+    min-height: 40px;
+  }
+
+  .log-view-menu-column + .log-view-menu-column {
+    padding-left: 0;
+    margin-left: 0;
+    border-top: 1px solid var(--border);
+    border-left: 0;
   }
 }
 
-@container log-viewer (max-width: 480px) {
-  .log-scroll.has-timestamps.has-pods .log-row {
-    grid-template-columns: var(--ln-width) var(--pod-width) minmax(0, 1fr);
+@media (prefers-reduced-motion: reduce) {
+  .log-spin {
+    animation: none;
   }
-
-  .log-scroll.has-pods .log-ts {
-    display: none;
-  }
-}
-
-/* Hosts ----------------------------------------------------------------------- */
-
-.logs-sheet .log-viewer {
-  border-top: 1px solid var(--border);
-}
-
-/* The full page gives the viewer everything under the header, with a floor
-   so a short window still shows a useful number of lines. */
-.logs-page {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-4);
-  min-width: 0;
-  min-height: max(520px, calc(100dvh - var(--header-height) - var(--space-5) - var(--space-7)));
-}
-
-.logs-page-panel {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  overflow: hidden;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-}
-
-.logs-page-panel > .empty-state,
-.logs-page-panel > .loading-state {
-  margin: auto;
 }

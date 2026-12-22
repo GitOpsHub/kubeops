@@ -1,3 +1,5 @@
+import type { DiffLine } from '../../lib/diff-lines'
+import { plural } from '../../lib/format'
 import { buildManifestDiff } from '../../lib/resource-diff'
 
 export type UnifiedLine =
@@ -7,12 +9,11 @@ export type UnifiedLine =
 /** Unchanged lines kept around each change; longer runs fold into a gap. */
 const context = 3
 
-/**
- * A unified (+/-) diff of two values files. Side by side needs a wide screen;
- * a values file changes a line or two at a time, which reads better stacked,
- * with long unchanged stretches folded away.
- */
-export function unifiedValuesDiff(before: string, after: string): UnifiedLine[] {
+/** Every line of both texts, in order, marked by which side it is on. */
+export function unifiedDiff(
+  before: string,
+  after: string,
+): Exclude<UnifiedLine, { kind: 'gap' }>[] {
   const lines: Exclude<UnifiedLine, { kind: 'gap' }>[] = []
   for (const row of buildManifestDiff(before.trimEnd(), after.trimEnd())) {
     if (row.tone === 'same') {
@@ -31,7 +32,15 @@ export function unifiedValuesDiff(before: string, after: string): UnifiedLine[] 
       lines.push({ kind: 'added', text: row.rightText, newLine: row.rightLine })
     }
   }
+  return lines
+}
 
+/**
+ * A unified (+/-) diff of two texts with long unchanged stretches folded away,
+ * so it opens on the first difference. Empty when nothing changed.
+ */
+export function unifiedValuesDiff(before: string, after: string): UnifiedLine[] {
+  const lines = unifiedDiff(before, after)
   const changed = lines.map((line) => line.kind !== 'same')
   const keep = lines.map((_, index) => {
     for (let offset = -context; offset <= context; offset++) {
@@ -60,4 +69,14 @@ export function diffStats(lines: UnifiedLine[]) {
     added: lines.filter((line) => line.kind === 'added').length,
     removed: lines.filter((line) => line.kind === 'removed').length,
   }
+}
+
+/** The same diff as `DiffView` draws it. */
+export function toDiffLines(lines: UnifiedLine[]): DiffLine[] {
+  const kinds = { same: 'same', added: 'add', removed: 'del' } as const
+  return lines.map((line) =>
+    line.kind === 'gap'
+      ? { kind: 'skip', text: plural(line.count, 'unchanged line') }
+      : { kind: kinds[line.kind], text: line.text, oldNo: line.oldLine, newNo: line.newLine },
+  )
 }

@@ -202,6 +202,44 @@ describe('edgePath', () => {
   })
 })
 
+describe('edges to a child that is not to the right', () => {
+  /** Every x the path passes through, in order. */
+  const xs = (path: string) =>
+    [...path.matchAll(/M (\S+)|H (\S+)|A \S+ \S+ 0 0 \d (\S+)/g)].map((match) =>
+      Number(match[1] ?? match[2] ?? match[3]),
+    )
+
+  it('joins the facing sides of a StatefulSet and the claim left of it', () => {
+    const { edges, nodes } = layoutResourceGraph([
+      node({ uid: 'sts', kind: 'StatefulSet', name: 'redis' }),
+      node({ uid: 'pvc', kind: 'PersistentVolumeClaim', name: 'data', parentUid: 'sts' }),
+      node({ uid: 'pod', kind: 'Pod', name: 'redis-0', parentUid: 'sts' }),
+    ])
+    const byUid = new Map(nodes.map((item) => [item.uid, item]))
+    const edge = edges.find((item) => item.to === 'pvc')!
+    expect(edge.fromX).toBe(byUid.get('sts')!.x)
+    expect(edge.toX).toBe(byUid.get('pvc')!.x + cardWidth)
+
+    // Leftwards all the way: any step back to the right is the kink.
+    const path = xs(edgePath(edge))
+    expect(path.length).toBeGreaterThan(2)
+    expect(path).toEqual([...path].sort((a, b) => b - a))
+  })
+
+  it('goes around the gap to a child in the same lane', () => {
+    const { edges } = layoutResourceGraph([
+      node({ uid: 'cron', kind: 'CronJob', name: 'nightly' }),
+      node({ uid: 'job', kind: 'Job', name: 'nightly-1', parentUid: 'cron' }),
+    ])
+    const [edge] = edges
+    expect(edge.fromX).toBe(edge.toX)
+    const path = xs(edgePath(edge))
+    // Never across the cards, nor into the next lane.
+    expect(Math.min(...path)).toBe(edge.fromX)
+    expect(Math.max(...path)).toBeLessThan(edge.fromX + columnGap)
+  })
+})
+
 describe('sortResources', () => {
   it('sorts by age using the timestamp, not the formatted label', () => {
     const nodes = [

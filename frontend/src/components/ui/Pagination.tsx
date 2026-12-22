@@ -42,7 +42,12 @@ function paginationSummary({
   return `Showing ${first}–${last} of ${counted}`
 }
 
-/** The footer under a paged table: where you are, rows per page, and previous/next. */
+/**
+ * The footer under a paged table: where you are, rows per page, and
+ * previous/next. A list that fits on one page at every offered size needs none
+ * of it, so nothing is drawn. It stays when only a larger page size made it
+ * fit, because this is where that choice is undone.
+ */
 export function Pagination({
   page,
   pageSize,
@@ -56,6 +61,7 @@ export function Pagination({
   label = 'Pagination',
 }: Props) {
   const pages = Math.max(1, Math.ceil(total / pageSize))
+  if (page <= 1 && total <= Math.min(pageSize, ...pageSizeOptions)) return null
 
   return (
     <nav className="table-footer pagination" aria-label={label}>

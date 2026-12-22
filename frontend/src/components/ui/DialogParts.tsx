@@ -5,11 +5,11 @@ import { DialogClose, DialogDescription, DialogTitle } from './Dialog'
 
 type HeaderProps = {
   title: ReactNode
-  /** A short eyebrow above the title, e.g. "Destructive action". */
+  /** A line of context under the title, e.g. "prod, us-east-1". */
   kicker?: ReactNode
   /** Rendered as the dialog's accessible description. */
   description?: ReactNode
-  /** A mark beside the title, e.g. a warning glyph. */
+  /** No longer drawn: the title and the confirm button carry the weight. */
   icon?: ReactNode
   /** Extra controls on the right, before the close button. */
   actions?: ReactNode
@@ -24,15 +24,12 @@ type HeaderProps = {
 
 /**
  * The top of every dialog: title (always wired to Radix, which requires one),
- * optional kicker and description, and an optional close button. The class
- * names are the ones Dialog.css already styles, so migrated dialogs keep
- * their look.
+ * optional subtitle and description, and an optional close button.
  */
 export function DialogHeader({
   title,
   kicker,
   description,
-  icon,
   actions,
   closeLabel,
   className = '',
@@ -41,18 +38,13 @@ export function DialogHeader({
 }: HeaderProps) {
   return (
     <header className={`dialog-header ${className}`.trim()}>
-      {icon && (
-        <span className="dialog-header-icon" aria-hidden="true">
-          {icon}
-        </span>
-      )}
       <div className="dialog-title-group">
-        {kicker && <p className="kicker">{kicker}</p>}
         <DialogTitle asChild>
           <h2 className={titleClassName} title={titleTooltip}>
             {title}
           </h2>
         </DialogTitle>
+        {kicker && <p className="dialog-subtitle">{kicker}</p>}
         {description && (
           <DialogDescription asChild>
             <p className="dialog-description">{description}</p>

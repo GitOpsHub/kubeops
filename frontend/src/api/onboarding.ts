@@ -276,12 +276,6 @@ export type PodLogEntry = {
   retryable?: boolean
 }
 
-export function syncApplicationOnboarding(id: string) {
-  return request<ApplicationOnboarding>(`/application-onboardings/${encodeURIComponent(id)}/sync`, {
-    method: 'POST',
-  })
-}
-
 export function scaleApplicationOnboarding(id: string, replicas: number) {
   return request<ApplicationOnboarding>(
     `/application-onboardings/${encodeURIComponent(id)}/scale`,

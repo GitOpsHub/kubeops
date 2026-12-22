@@ -1,12 +1,19 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
+import { ChevronLeftIcon } from '../icons'
 import './PageHeader.css'
 
 type Props = {
   title: ReactNode
+  /**
+   * What the page has to say, larger than its title, e.g. "2 sources need
+   * attention". The title then steps back to a small label above it.
+   */
+  lead?: ReactNode
+  /** Only for an instruction; a line that restates the title is noise. */
   description?: ReactNode
   actions?: ReactNode
-  /** A small line of context under the actions, e.g. a refresh indicator. */
+  /** A small line of context under the copy, e.g. a refresh indicator. */
   meta?: ReactNode
   back?: { to: string; label: string }
   /** Lets a page point `aria-labelledby` at its heading. */
@@ -14,14 +21,12 @@ type Props = {
   leading?: ReactNode
 }
 
-export function PageHeader({ title, description, actions, meta, back, id, leading }: Props) {
+export function PageHeader({ title, lead, description, actions, meta, back, id, leading }: Props) {
   return (
     <header className="page-header">
       {back && (
         <Link className="page-back" to={back.to}>
-          <svg viewBox="0 0 16 16" aria-hidden="true">
-            <path d="M10 3.5 5.5 8l4.5 4.5" />
-          </svg>
+          <ChevronLeftIcon aria-hidden="true" />
           {back.label}
         </Link>
       )}
@@ -29,16 +34,15 @@ export function PageHeader({ title, description, actions, meta, back, id, leadin
         <div className="page-header-identity">
           {leading}
           <div className="page-header-copy">
-            <h1 id={id}>{title}</h1>
+            <h1 id={id} className={lead ? 'page-title--quiet' : undefined}>
+              {title}
+            </h1>
+            {lead && <p className="page-lead">{lead}</p>}
             {description && <p className="page-description">{description}</p>}
-          </div>
-        </div>
-        {(actions || meta) && (
-          <div className="page-header-side">
-            {actions && <div className="page-actions">{actions}</div>}
             {meta && <div className="page-meta">{meta}</div>}
           </div>
-        )}
+        </div>
+        {actions && <div className="page-actions">{actions}</div>}
       </div>
     </header>
   )

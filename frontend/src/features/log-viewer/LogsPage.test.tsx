@@ -44,8 +44,9 @@ describe('logs page', () => {
       '/applications/onboarding-1/logs?target=target-2&kind=Pod&name=payments-api-abc&namespace=payments',
     )
 
-    expect(await screen.findByRole('heading', { name: 'Logs' })).toBeInTheDocument()
+    // The loading state has a heading of its own, so wait for the viewer first.
     const logs = await screen.findByLabelText('Live logs for payments-api-abc')
+    expect(screen.getByRole('heading', { name: 'Logs' })).toBeInTheDocument()
     expect(logs).toHaveTextContent('server started on :8080')
     expect(screen.getByRole('combobox', { name: 'Target' })).toHaveValue('target-2')
     expect(screen.getByRole('combobox', { name: 'Resource' })).toHaveValue(
@@ -66,10 +67,9 @@ describe('logs page', () => {
 
     // A Deployment streams every pod it owns, so the pod column is on.
     await screen.findByLabelText('Live logs for payments-api')
-    expect(screen.getByRole('button', { name: 'Pod column' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    )
+    await user.click(screen.getByRole('button', { name: 'View' }))
+    expect(screen.getByRole('menuitemcheckbox', { name: 'Pod column' })).toBeChecked()
+    await user.keyboard('{Escape}')
     const picker = screen.getByRole('combobox', { name: 'Resource' })
     expect(
       within(picker)
@@ -100,8 +100,8 @@ describe('logs from the resource list', () => {
     renderApp('/applications/onboarding-1')
     const user = userEvent.setup()
 
-    await user.click(await screen.findByRole('tab', { name: 'Kubernetes resources' }))
-    await user.click(await screen.findByRole('button', { name: 'List' }))
+    await user.click(await screen.findByRole('tab', { name: 'Resources' }))
+    await user.click(await screen.findByRole('radio', { name: 'List' }))
     expect(screen.getByRole('button', { name: 'Logs for Pod payments-api-abc' })).toBeVisible()
     expect(screen.queryByRole('button', { name: 'Logs for Service payments-api' })).toBeNull()
 

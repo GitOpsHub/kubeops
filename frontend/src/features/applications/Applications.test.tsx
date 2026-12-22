@@ -24,8 +24,8 @@ afterEach(() => {
 describe('applications list', () => {
   // This environment provides no localStorage, so the view preference gets an
   // in-memory stand-in. Most list tests exercise the table's rows, headers,
-  // and expansion, so they opt out of the tile default up front; the tile
-  // tests clear that seed to see what a first visit sees.
+  // and expansion, so they opt out of the default matrix up front; tests
+  // of the matrix clear that seed to see what a first visit sees.
   const storedPreferences = new Map<string, string>()
   beforeEach(() => {
     storedPreferences.clear()
@@ -38,55 +38,27 @@ describe('applications list', () => {
     })
   })
 
-  it('shows Argo-style tiles by default with health, sync, and scope', async () => {
-    storedPreferences.clear()
-    mockAPI({
-      applications: [
-        buildApplication({
-          status: 'partial',
-          targets: [
-            buildTarget({ id: 'target-1', region: 'us-east-1' }),
-            buildTarget({
-              id: 'target-2',
-              region: 'eu-west-1',
-              clusterName: 'prod-eu',
-              healthStatus: 'Degraded',
-              syncStatus: 'OutOfSync',
-              status: 'failed',
-            }),
-          ],
-        }),
-      ],
-    })
-    renderApp('/applications')
-
-    const card = (await screen.findByRole('link', { name: /payments-api/ })).closest('article')
-    expect(card).not.toBeNull()
-    // The rollup surfaces the worst target, Argo-glyph first.
-    expect(within(card!).getByLabelText('Health Degraded')).toBeInTheDocument()
-    expect(within(card!).getByLabelText('Sync OutOfSync')).toBeInTheDocument()
-    expect(within(card!).getByText('prod')).toBeInTheDocument()
-    expect(within(card!).getByText('1 release · 2 targets')).toBeInTheDocument()
-    expect(screen.queryByRole('table')).not.toBeInTheDocument()
-  })
-
-  it('switches between tile and table views', async () => {
+  it('switches between the environment matrix and the table', async () => {
     storedPreferences.clear()
     mockAPI({ applications: [buildApplication({})] })
     const user = userEvent.setup()
     renderApp('/applications')
 
-    await screen.findByRole('link', { name: /payments-api/ })
-    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+    expect(
+      await screen.findByRole('table', { name: 'Applications by environment' }),
+    ).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: 'Table' }))
-    expect(await screen.findByRole('table')).toBeInTheDocument()
+    await user.click(screen.getByRole('radio', { name: 'Table' }))
+    expect(await screen.findByRole('table', { name: 'Applications' })).toBeInTheDocument()
+    expect(storedPreferences.get('kubeops.applications.view')).toBe('table')
 
-    await user.click(screen.getByRole('button', { name: 'Tiles' }))
-    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+    // The stored name predates the matrix and still means the default view.
+    await user.click(screen.getByRole('radio', { name: 'By environment' }))
+    expect(screen.queryByRole('table', { name: 'Applications' })).not.toBeInTheDocument()
+    expect(storedPreferences.get('kubeops.applications.view')).toBe('tiles')
   })
 
-  it('lists onboarded applications with regions, targets, and status', async () => {
+  it('lists onboarded applications with environments, targets, and status', async () => {
     mockAPI({
       applications: [
         buildApplication({
@@ -101,11 +73,10 @@ describe('applications list', () => {
     renderApp('/applications')
 
     const row = await screen.findByRole('row', { name: /payments-api/ })
-    expect(within(row).getByText('payments')).toBeInTheDocument()
-    expect(within(row).getByText('us-east-1')).toBeInTheDocument()
-    expect(within(row).getByText('2 targets')).toBeInTheDocument()
-    expect(within(row).getByText('prod')).toBeInTheDocument()
-    expect(within(row).getByText('partial')).toBeInTheDocument()
+    expect(within(row).getByRole('cell', { name: '2' })).toBeInTheDocument()
+    expect(within(row).getByRole('cell', { name: 'prod' })).toBeInTheDocument()
+    expect(within(row).getByText('Partial')).toBeInTheDocument()
+    expect(within(row).getByRole('img', { name: 'Progressing, out of sync' })).toBeInTheDocument()
   })
 
   it('expands a row into one flat table of deployment targets', async () => {
@@ -194,14 +165,17 @@ describe('applications list', () => {
     // Platforms read by source name; the raw ID lives in the chip's title.
     expect(await within(row!).findByTitle('AWS Platform · aws-platform')).toBeInTheDocument()
     expect(within(row!).getByTitle('Google Cloud Platform · gcp-platform')).toBeInTheDocument()
-    expect(within(row!).getByText('2 releases')).toBeInTheDocument()
-    expect(within(row!).getByText('2 targets')).toBeInTheDocument()
-    expect(screen.getByText('Showing 1–1 of 1 application')).toBeInTheDocument()
+    expect(within(row!).getByRole('cell', { name: '2' })).toBeInTheDocument()
+    expect(await screen.findByText('1 application')).toBeInTheDocument()
+    // One page at every page size, so there is nothing to page through.
+    expect(
+      screen.queryByRole('combobox', { name: 'Applications per page' }),
+    ).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Show deployment targets for nginx' }))
     // The UUID moves off the row and into the expanded header, where it is
     // copied rather than scanned.
-    expect(screen.getByText('ID onboarding-east')).toBeInTheDocument()
+    expect(screen.getByText('onboarding-east')).toBeInTheDocument()
     const targets = screen.getByRole('table', { name: 'Deployment targets for nginx' })
     const targetRows = within(targets).getAllByRole('row').slice(1)
     expect(targetRows).toHaveLength(2)
@@ -209,9 +183,9 @@ describe('applications list', () => {
     expect(within(targetRows[0]).getByText('nginx-dev-us-east-1')).toBeInTheDocument()
     expect(within(targetRows[1]).getByText('us-west-2')).toBeInTheDocument()
 
-    await user.click(screen.getByRole('link', { name: 'Open application →' }))
+    await user.click(screen.getByRole('link', { name: 'Open application' }))
     expect(
-      await screen.findByRole('button', { name: 'View dev-us-west-2 release' }),
+      await screen.findByRole('radio', { name: 'View dev-us-west-2 release' }),
     ).toBeInTheDocument()
   })
 
@@ -291,12 +265,11 @@ describe('applications list', () => {
     renderApp('/applications?status=partial')
 
     const row = (await screen.findByRole('link', { name: 'nginx' })).closest('tr')
-    expect(within(row!).getByText('2 releases')).toBeInTheDocument()
-    expect(within(row!).getByText('2 targets')).toBeInTheDocument()
+    expect(within(row!).getByRole('cell', { name: '2' })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'billing-api' })).not.toBeInTheDocument()
   })
 
-  it('sorts applications by status severity', async () => {
+  it('puts the worst application first until another order is chosen', async () => {
     mockAPI({
       applications: [
         buildApplication({ id: 'alpha', name: 'alpha', status: 'healthy' }),
@@ -310,6 +283,13 @@ describe('applications list', () => {
       (await screen.findAllByRole('link', { name: /^(alpha|bravo)$/ })).map(
         (link) => link.textContent,
       )
+    expect(await names()).toEqual(['bravo', 'alpha'])
+    expect(screen.getByRole('columnheader', { name: 'Status' })).toHaveAttribute(
+      'aria-sort',
+      'ascending',
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Application' }))
     expect(await names()).toEqual(['alpha', 'bravo'])
 
     await user.click(screen.getByRole('button', { name: 'Status' }))
@@ -328,7 +308,7 @@ describe('applications list', () => {
     expect(await screen.findByRole('link', { name: 'payments-api' })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'billing-api' })).not.toBeInTheDocument()
     expect(screen.getByRole('searchbox', { name: /Search applications/ })).toHaveValue('payments')
-    expect(screen.getByRole('combobox', { name: 'Status' })).toHaveValue('healthy')
+    expect(screen.getByRole('radio', { name: /^Healthy/ })).toBeChecked()
 
     const requests = onboardingRequests(fetchMock)
     expect(requests.length).toBeGreaterThan(0)
@@ -396,23 +376,25 @@ describe('applications list', () => {
       await screen.findByRole('heading', { name: 'payments-api', level: 1 }),
     ).toBeInTheDocument()
     expect(
-      screen.getByRole('article', { name: 'Deployment target prod-us-east' }),
+      screen.getByRole('group', { name: 'Deployment target prod-us-east' }),
     ).toBeInTheDocument()
     expect(screen.queryByRole('tab', { name: 'Deployment targets' })).not.toBeInTheDocument()
   })
 
-  it('keeps loading and reports the failure when the applications API is unreachable', async () => {
+  it('reports the failure, and no numbers, when the applications API is unreachable', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
       Response.json({ error: 'database is unavailable' }, { status: 503 }),
     )
     renderApp('/applications')
 
-    const state = await screen.findByRole('status')
-    expect(state).toHaveTextContent('Loading applications…')
+    const state = await screen.findByRole('alert')
+    expect(state).toHaveTextContent('Applications could not be loaded')
     expect(state).toHaveTextContent('database is unavailable')
+    expect(screen.getByRole('heading', { name: 'Applications', level: 1 })).toBeInTheDocument()
     expect(within(state).getByRole('button', { name: 'Try again' })).toBeInTheDocument()
-    // The list still polls, so it must not claim the fleet is empty.
-    expect(screen.queryByText('No applications onboarded yet')).not.toBeInTheDocument()
+    // A failed load is not an empty fleet, and has nothing to count or filter.
+    expect(screen.queryByText('No applications yet')).not.toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'Filter applications' })).not.toBeInTheDocument()
   })
 })
 
@@ -458,35 +440,39 @@ describe('application detail', () => {
     })
     renderApp('/applications/onboarding-1')
 
-    const failing = await screen.findByRole('article', { name: 'Deployment target prod-eu' })
-    expect(within(failing).getByText('payments')).toBeInTheDocument()
-    expect(screen.getByText('registry.example.test/payments-api:2.4.1')).toBeInTheDocument()
+    const failing = await screen.findByRole('group', { name: 'Deployment target prod-eu' })
+    expect(within(failing).getByText('eu-west-1')).toBeInTheDocument()
+    expect(within(failing).getByText('image pull backoff')).toBeInTheDocument()
+    expect(screen.getByTitle('registry.example.test/payments-api:2.4.1')).toHaveTextContent('2.4.1')
     expect(within(failing).getByRole('link', { name: 'Open prod-eu in Argo CD' })).toHaveAttribute(
       'href',
       'https://argo.example.test/applications/payments-api',
     )
-    const syncState = await screen.findByLabelText('Application sync: Out of Sync')
-    expect(within(syncState).getByText('Out of Sync')).toHaveClass('status-badge--warn')
-    const deployButton = screen.getByRole('button', { name: 'Deploy' })
-    expect(
-      syncState.compareDocumentPosition(deployButton) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy()
-    expect(
-      screen.getByRole('button', { name: 'Scale' }).querySelector('.scale-horizontal-icon'),
-    ).not.toBeNull()
+    const syncState = await screen.findByLabelText('Application sync: Out of Sync on 1 of 2')
+    expect(within(syncState).getByText('Out of sync on 1 of 2')).toHaveAttribute(
+      'data-tone',
+      'warn',
+    )
+    expect(screen.getByRole('button', { name: 'Sync 2 targets' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Scale' })).toBeEnabled()
     expect(screen.queryByText('Application state')).not.toBeInTheDocument()
     expect(screen.queryByText('Awaiting sync')).not.toBeInTheDocument()
     // The breadcrumb names the application rather than showing its ID.
     expect(
       within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByText('payments-api'),
     ).toHaveAttribute('aria-current', 'page')
-    const endpointBar = screen.getByRole('region', { name: 'Application URLs' })
+    await userEvent.click(await screen.findByText('2 endpoints'))
+    const endpointBar = screen.getByRole('navigation', { name: 'Application endpoints' })
     expect(
       await within(endpointBar).findByRole('link', { name: 'http://35.237.212.233' }),
     ).toHaveAttribute('href', 'http://35.237.212.233')
     expect(
       within(endpointBar).getByRole('link', { name: 'https://35.237.212.233' }),
     ).toHaveAttribute('href', 'https://35.237.212.233')
+
+    // The namespace is a fact of the release, beside its chart and values.
+    await userEvent.click(screen.getByRole('tab', { name: 'Chart & values' }))
+    expect(screen.getByText('payments')).toBeInTheDocument()
 
     // Credentials must stay untouched until the operator asks for them.
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes('argo-access'))).toBe(false)
@@ -517,7 +503,7 @@ describe('application detail', () => {
     renderApp('/applications/onboarding-1')
     const user = userEvent.setup()
 
-    await user.click(await screen.findByRole('tab', { name: 'Kubernetes resources' }))
+    await user.click(await screen.findByRole('tab', { name: 'Resources' }))
 
     // Owners come before the objects they own, so the tree reads top-down.
     const graph = await screen.findByRole('list', { name: 'Resources on prod-us-east' })
@@ -529,7 +515,7 @@ describe('application detail', () => {
     ])
 
     await user.click(screen.getByRole('button', { name: 'Actions for ReplicaSet payments-api-1' }))
-    await user.click(screen.getByRole('menuitem', { name: 'Info' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Manifest' }))
     expect(screen.getByText('apps/v1')).toBeInTheDocument()
 
     // Selecting a resource loads its live definition directly as YAML.
@@ -565,49 +551,35 @@ describe('application detail', () => {
     renderApp('/applications/onboarding-1')
     const user = userEvent.setup()
 
-    const yamlButton = await screen.findByRole('button', { name: 'Manifest' })
-    const syncState = screen.getByLabelText('Application sync: Synced')
-    const syncBadge = within(syncState).getByText('Synced')
+    const yamlButton = await screen.findByRole('button', { name: 'Manifests' })
+    expect(screen.getByLabelText('Application sync: Synced')).toHaveTextContent('Synced')
     expect(
-      syncBadge.compareDocumentPosition(yamlButton) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy()
-    expect(
-      yamlButton.compareDocumentPosition(screen.getByRole('button', { name: 'Deploy' })) &
+      yamlButton.compareDocumentPosition(screen.getByRole('button', { name: 'Sync 1 target' })) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
     await user.click(yamlButton)
 
     const modal = await screen.findByRole('dialog', { name: 'Kubernetes manifests' })
-    expect(within(modal).getByText('Deployed to')).toBeInTheDocument()
-    expect(within(modal).getByText('payments')).toBeInTheDocument()
-    expect(within(modal).getAllByText('Synced').length).toBeGreaterThanOrEqual(1)
+    const list = await within(modal).findByRole('navigation', { name: 'Resource manifests' })
     expect(
-      within(modal).queryByRole('combobox', { name: 'Resource manifest' }),
-    ).not.toBeInTheDocument()
-    expect(within(modal).getByRole('tablist', { name: 'Resource manifests' })).toBeInTheDocument()
-    expect(within(modal).getAllByRole('tab')).toHaveLength(2)
-    expect(
-      within(modal).queryByRole('tab', { name: /Pod payments-api-abc/ }),
-    ).not.toBeInTheDocument()
-    expect(
-      within(modal).queryByRole('tab', { name: /ReplicaSet payments-api-1/ }),
-    ).not.toBeInTheDocument()
+      within(list)
+        .getAllByRole('button')
+        .map((item) => item.getAttribute('aria-label')),
+    ).toEqual(['Deployment payments-api', 'Service payments-service'])
     const deploymentDiff = await within(modal).findByLabelText('Manifest diff for payments-api')
-    expect(deploymentDiff).toHaveTextContent('Helm rendered')
-    // Deployed-to header, cluster switch, and the diff's live column.
-    expect(within(modal).getAllByText('prod-us-east')).toHaveLength(3)
+    // Each side of the diff says what it is.
+    expect(deploymentDiff).toHaveTextContent('Git, rendered by Helm')
+    expect(within(deploymentDiff).getByText('prod-us-east')).toBeInTheDocument()
     expect(deploymentDiff).toHaveTextContent('replicas: 2')
     expect(deploymentDiff).toHaveTextContent('replicas: 3')
     expect(deploymentDiff).not.toHaveTextContent('uid: generated')
-    expect(within(modal).getByRole('button', { name: 'Generated fields hidden' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    )
+    const hideGenerated = within(modal).getByLabelText('Hide generated fields')
+    expect(hideGenerated).toBeChecked()
 
-    await user.click(within(modal).getByRole('button', { name: 'Generated fields hidden' }))
+    await user.click(hideGenerated)
     expect(await within(modal).findByText('uid: generated')).toBeInTheDocument()
 
-    await user.click(within(modal).getByRole('tab', { name: /Service payments-service/ }))
+    await user.click(within(modal).getByRole('button', { name: 'Service payments-service' }))
     expect(
       await within(modal).findByLabelText('Manifest diff for payments-service'),
     ).toBeInTheDocument()
@@ -625,10 +597,16 @@ describe('application detail', () => {
     renderApp('/applications/onboarding-1')
     const user = userEvent.setup()
 
-    await user.click(await screen.findByRole('tab', { name: 'Kubernetes resources' }))
+    await user.click(await screen.findByRole('tab', { name: 'Resources' }))
     // The list view is where a row carries its own delete action.
-    await user.click(await screen.findByRole('button', { name: 'List' }))
-    await user.click(await screen.findByRole('button', { name: 'Delete Deployment payments-api' }))
+    await user.click(await screen.findByRole('radio', { name: 'List' }))
+    const openDelete = async () => {
+      await user.click(
+        await screen.findByRole('button', { name: 'Actions for Deployment payments-api' }),
+      )
+      await user.click(screen.getByRole('menuitem', { name: 'Delete' }))
+    }
+    await openDelete()
 
     const dialog = screen.getByRole('alertdialog')
     expect(within(dialog).getByText(/recreates it on the next sync/)).toBeInTheDocument()
@@ -641,7 +619,7 @@ describe('application detail', () => {
       ),
     ).toBe(false)
 
-    await user.click(screen.getByRole('button', { name: 'Delete Deployment payments-api' }))
+    await openDelete()
     await user.click(screen.getByRole('button', { name: 'Delete Deployment' }))
 
     const deleteCall = fetchMock.mock.calls.find(
@@ -668,23 +646,20 @@ describe('application detail', () => {
     const view = renderApp('/applications/onboarding-1')
     const user = userEvent.setup()
 
-    await user.click(await screen.findByRole('tab', { name: 'Kubernetes resources' }))
+    await user.click(await screen.findByRole('tab', { name: 'Resources' }))
 
     // The graph is the default, and it is a graph, not a table.
-    expect(await screen.findByRole('button', { name: 'Tree' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    )
+    expect(await screen.findByRole('radio', { name: 'Tree' })).toBeChecked()
     expect(screen.queryByRole('columnheader', { name: /Kind/ })).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: 'List' }))
+    await user.click(screen.getByRole('radio', { name: 'List' }))
     expect(await screen.findByRole('columnheader', { name: /Kind/ })).toBeInTheDocument()
     expect(store.get('kubeops-resource-view')).toBe('list')
 
     // A fresh mount opens on the remembered view.
     view.unmount()
     renderApp('/applications/onboarding-1')
-    await user.click(await screen.findByRole('tab', { name: 'Kubernetes resources' }))
+    await user.click(await screen.findByRole('tab', { name: 'Resources' }))
     expect(await screen.findByRole('columnheader', { name: /Kind/ })).toBeInTheDocument()
 
     vi.unstubAllGlobals()
@@ -704,30 +679,36 @@ describe('application detail', () => {
     renderApp('/applications/onboarding-1')
     const user = userEvent.setup()
 
-    await user.click(await screen.findByRole('tab', { name: 'Kubernetes resources' }))
-    await user.click(await screen.findByRole('button', { name: 'List' }))
+    await user.click(await screen.findByRole('tab', { name: 'Resources' }))
+    await user.click(await screen.findByRole('radio', { name: 'List' }))
 
     const names = () =>
       screen
         .getAllByRole('row')
         .slice(1)
-        .map((row) => within(row).getAllByRole('cell')[1].textContent)
+        .map((row) => within(row).getByRole('rowheader').textContent)
 
     expect(names()).toEqual(['api', 'api-a', 'api-b'])
 
     // Sorting by kind descending puts the pods above the deployment.
-    await user.click(screen.getByRole('button', { name: /Kind/ }))
+    const kindHeader = screen.getByRole('columnheader', { name: /Kind/ })
+    await user.click(within(kindHeader).getByRole('button'))
+    expect(kindHeader).toHaveAttribute('aria-sort', 'ascending')
+    await user.click(within(kindHeader).getByRole('button'))
     expect(screen.getByRole('columnheader', { name: /Kind/ })).toHaveAttribute(
       'aria-sort',
       'descending',
     )
     expect(names()).toEqual(['api-a', 'api-b', 'api'])
 
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Kind' }), 'Pod')
+    await user.click(screen.getByRole('button', { name: 'Kind All' }))
+    await user.click(screen.getByRole('menuitemcheckbox', { name: /Pod/ }))
+    // Several kinds can be ticked, so the menu waits to be closed.
+    await user.keyboard('{Escape}')
     expect(names()).toEqual(['api-a', 'api-b'])
   })
 
-  it('opens the same YAML modal from the graph card Info action', async () => {
+  it('opens the same YAML modal from the graph card menu', async () => {
     mockAPI({
       applications: [
         buildApplication({ targets: [buildTarget({ id: 'target-1', region: 'us-east-1' })] }),
@@ -737,22 +718,19 @@ describe('application detail', () => {
     renderApp('/applications/onboarding-1')
     const user = userEvent.setup()
 
-    await user.click(await screen.findByRole('tab', { name: 'Kubernetes resources' }))
+    await user.click(await screen.findByRole('tab', { name: 'Resources' }))
     await user.click(
       await screen.findByRole('button', {
         name: 'Actions for Deployment payments-api',
       }),
     )
-    await user.click(screen.getByRole('menuitem', { name: 'Info' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Manifest' }))
 
     const modal = await screen.findByRole('dialog')
     expect(within(modal).getByRole('heading', { name: 'payments-api' })).toBeInTheDocument()
     expect(within(modal).getByText('apps/v1')).toBeInTheDocument()
     expect(within(modal).getByRole('button', { name: 'Close' })).toBeInTheDocument()
     expect(within(modal).getAllByRole('button', { name: 'Close' })).toHaveLength(1)
-    expect(
-      within(modal).getByRole('button', { name: 'Delete resource' }).querySelector('svg'),
-    ).not.toBeNull()
     expect(await within(modal).findByLabelText('YAML for payments-api')).toHaveTextContent(
       'kind: Deployment',
     )
@@ -764,7 +742,7 @@ describe('application detail', () => {
     ).toBeInTheDocument()
   })
 
-  it('shows only Info and Delete when a resource card is clicked', async () => {
+  it('offers the manifest, logs, events, and delete when a resource card is clicked', async () => {
     mockAPI({
       applications: [
         buildApplication({ targets: [buildTarget({ id: 'target-1', region: 'us-east-1' })] }),
@@ -774,7 +752,7 @@ describe('application detail', () => {
     renderApp('/applications/onboarding-1')
     const user = userEvent.setup()
 
-    await user.click(await screen.findByRole('tab', { name: 'Kubernetes resources' }))
+    await user.click(await screen.findByRole('tab', { name: 'Resources' }))
     const resource = await screen.findByRole('button', {
       name: 'Actions for Deployment payments-api',
     })
@@ -785,7 +763,7 @@ describe('application detail', () => {
       within(menu)
         .getAllByRole('menuitem')
         .map((item) => item.textContent),
-    ).toEqual(['Info', 'Delete'])
+    ).toEqual(['Manifest', 'Logs', 'Events', 'Delete'])
     await user.click(within(menu).getByRole('menuitem', { name: 'Delete' }))
     expect(screen.getByRole('alertdialog')).toHaveTextContent('Delete Deployment payments-api?')
   })
@@ -800,13 +778,14 @@ describe('application detail', () => {
     renderApp('/applications/onboarding-1')
     const user = userEvent.setup()
 
-    await user.click(await screen.findByRole('tab', { name: 'Kubernetes resources' }))
+    await user.click(await screen.findByRole('tab', { name: 'Resources' }))
     await user.click(
       await screen.findByRole('button', { name: 'Actions for Pod payments-api-abc' }),
     )
     expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
-      'Info',
+      'Manifest',
       'Logs',
+      'Events',
       'Delete',
     ])
     await user.click(screen.getByRole('menuitem', { name: 'Logs' }))
@@ -836,25 +815,22 @@ describe('application detail', () => {
 
     // Target identity stays in the header while operational panels change.
     expect(
-      await screen.findByRole('article', { name: 'Deployment target prod-us-east' }),
+      await screen.findByRole('group', { name: 'Deployment target prod-us-east' }),
     ).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: 'Kubernetes resources' })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    )
+    expect(screen.getByRole('tab', { name: 'Resources' })).toHaveAttribute('aria-selected', 'true')
 
     await user.click(screen.getByRole('tab', { name: 'Chart & values' }))
     expect(screen.getByText('global-app 1.2.3')).toBeInTheDocument()
     expect(
       screen.getByRole('link', {
-        name: 'payments-api/prod/us-east-1/values.yaml ↗',
+        name: 'payments-api/prod/us-east-1/values.yaml',
       }),
     ).toHaveAttribute(
       'href',
       'https://github.com/GitOpsHub/payments-api/blob/commit-1/prod/us-east-1/values.yaml',
     )
     expect(
-      screen.getByRole('article', { name: 'Deployment target prod-us-east' }),
+      screen.getByRole('group', { name: 'Deployment target prod-us-east' }),
     ).toBeInTheDocument()
 
     await user.click(screen.getByRole('tab', { name: 'Timeline' }))
@@ -862,10 +838,10 @@ describe('application detail', () => {
     expect(screen.queryByRole('tab', { name: 'Deployment targets' })).not.toBeInTheDocument()
   })
 
-  // The switch used to compare aria-pressed against the raw selection, which
+  // The choice used to be compared against the raw selection, which
   // is empty until a cluster is clicked, so on first load the highlighted
-  // cluster announced itself as not pressed.
-  it('reports the cluster whose resources are shown as pressed from the start', async () => {
+  // cluster announced itself as not chosen.
+  it('reports the cluster whose resources are shown as chosen from the start', async () => {
     mockAPI({
       applications: [
         buildApplication({
@@ -879,16 +855,21 @@ describe('application detail', () => {
     renderApp('/applications/onboarding-1')
     const user = userEvent.setup()
 
-    const clusters = await screen.findByRole('group', { name: 'Choose a cluster' })
-    const east = within(clusters).getByRole('button', { name: /prod-us-east/ })
-    const eu = within(clusters).getByRole('button', { name: /prod-eu/ })
-    expect(east).toHaveAttribute('aria-pressed', 'true')
-    expect(eu).toHaveAttribute('aria-pressed', 'false')
+    const clusters = await screen.findByRole('radiogroup', { name: 'Choose a cluster' })
+    const east = within(clusters).getByRole('radio', { name: 'prod-us-east' })
+    const eu = within(clusters).getByRole('radio', { name: 'prod-eu' })
+    // The page opens on the worst cluster, and these two tie, so by name.
+    expect(eu).toBeChecked()
+    expect(east).not.toBeChecked()
+    expect(await screen.findByRole('heading', { name: 'Resources on prod-eu' })).toBeInTheDocument()
 
-    await user.click(eu)
+    await user.click(east)
 
-    expect(east).toHaveAttribute('aria-pressed', 'false')
-    expect(eu).toHaveAttribute('aria-pressed', 'true')
+    expect(eu).not.toBeChecked()
+    expect(east).toBeChecked()
+    expect(
+      await screen.findByRole('heading', { name: 'Resources on prod-us-east' }),
+    ).toBeInTheDocument()
   })
 
   it('scopes deployment targets by application environment and region', async () => {
@@ -904,14 +885,14 @@ describe('application detail', () => {
     })
     renderApp('/applications/onboarding-1')
     expect(
-      await screen.findByRole('article', { name: 'Deployment target prod-eu' }),
+      await screen.findByRole('group', { name: 'Deployment target prod-eu' }),
     ).toBeInTheDocument()
 
-    expect(screen.getByText('prod-us-east-1')).toHaveAttribute('aria-current', 'true')
+    expect(screen.getByText('prod us-east-1')).toBeInTheDocument()
     expect(screen.queryByText('All targets')).not.toBeInTheDocument()
-    expect(screen.getByRole('article', { name: 'Deployment target prod-eu' })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Deployment target prod-eu' })).toBeInTheDocument()
     expect(
-      screen.getByRole('article', { name: 'Deployment target prod-us-east' }),
+      screen.getByRole('group', { name: 'Deployment target prod-us-east' }),
     ).toBeInTheDocument()
   })
 
@@ -953,23 +934,20 @@ describe('application detail', () => {
     renderApp('/applications/onboarding-1')
     const user = userEvent.setup()
 
-    expect(
-      await screen.findByRole('button', { name: 'View dev-us-east-1 release' }),
-    ).toHaveAttribute('aria-current', 'true')
-    expect(screen.getByRole('button', { name: 'View dev-us-east-2 release' })).toBeInTheDocument()
+    expect(await screen.findByRole('radio', { name: 'View dev-us-east-1 release' })).toBeChecked()
+    expect(screen.getByRole('radio', { name: 'View dev-us-east-2 release' })).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: 'View dev-us-east-2 release' }))
+    await user.click(screen.getByRole('radio', { name: 'View dev-us-east-2 release' }))
 
+    expect(await screen.findByRole('radio', { name: 'View dev-us-east-2 release' })).toBeChecked()
     expect(
-      await screen.findByRole('button', { name: 'View dev-us-east-2 release' }),
-    ).toHaveAttribute('aria-current', 'true')
-    expect(
-      screen.getByRole('article', { name: 'Deployment target east-2-cluster' }),
+      screen.getByRole('group', { name: 'Deployment target east-2-cluster' }),
     ).toBeInTheDocument()
-    expect(screen.getByText('nginx-dev-us-east-2')).toBeInTheDocument()
     expect(
-      screen.queryByRole('article', { name: 'Deployment target east-cluster' }),
+      screen.queryByRole('group', { name: 'Deployment target east-cluster' }),
     ).not.toBeInTheDocument()
+    await user.click(screen.getByRole('tab', { name: 'Chart & values' }))
+    expect(screen.getByText('nginx-dev-us-east-2')).toBeInTheDocument()
   })
 
   // The proxy authenticates the deep link, so this panel has no reason to hold Argo
@@ -997,7 +975,7 @@ describe('application detail', () => {
     renderApp('/applications/onboarding-1')
 
     expect(
-      await screen.findByRole('article', { name: 'Deployment target prod-us-east' }),
+      await screen.findByRole('group', { name: 'Deployment target prod-us-east' }),
     ).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /in Argo CD/ })).not.toBeInTheDocument()
   })
@@ -1006,8 +984,10 @@ describe('application detail', () => {
     mockAPI({ applications: [buildApplication({ targets: [] })] })
     renderApp('/applications/onboarding-1')
 
-    expect(await screen.findByText('No clusters assigned')).toBeInTheDocument()
-    expect(screen.getByText('No deployment targets')).toBeInTheDocument()
+    expect(await screen.findByText('No deployment targets')).toBeInTheDocument()
+    // Nothing to act on, so the actions say so rather than fail.
+    expect(screen.getByRole('button', { name: 'Sync 0 targets' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Scale' })).toBeDisabled()
   })
 
   it('syncs every deployment target from the application detail', async () => {
@@ -1017,11 +997,11 @@ describe('application detail', () => {
     renderApp('/applications/onboarding-1')
     const user = userEvent.setup()
 
-    // Deploy opens the sync options rather than syncing on one click; the
+    // Sync opens the sync options rather than syncing on one click; the
     // defaults still send the same bodiless request as before.
-    await user.click(await screen.findByRole('button', { name: 'Deploy' }))
+    await user.click(await screen.findByRole('button', { name: 'Sync 1 target' }))
     const dialog = await screen.findByRole('dialog', { name: 'Sync payments-api' })
-    await user.click(within(dialog).getByRole('button', { name: 'Start sync' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Sync 1 target' }))
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
@@ -1029,9 +1009,7 @@ describe('application detail', () => {
         expect.objectContaining({ method: 'POST' }),
       )
     })
-    expect(
-      await screen.findByText('Synchronization started for every deployment target.'),
-    ).toBeInTheDocument()
+    expect(await screen.findByText('Sync started on prod-us-east')).toBeInTheDocument()
   })
 
   it('scales application pods through a GitOps replica update', async () => {
@@ -1074,12 +1052,10 @@ describe('application detail', () => {
     const user = userEvent.setup()
 
     // Offboarding is destructive, so it lives behind the overflow menu rather
-    // than beside Deploy.
+    // than beside Sync.
     await user.click(await screen.findByRole('button', { name: 'More application actions' }))
     await user.click(await screen.findByRole('menuitem', { name: 'Offboard' }))
-    expect(
-      screen.getByText(/The GitHub repository and its values will remain available/),
-    ).toBeInTheDocument()
+    expect(screen.getByText(/The GitHub repository and its values are kept/)).toBeInTheDocument()
 
     // The confirmation stays disarmed until the application is named back.
     const confirm = screen.getByRole('button', { name: 'Offboard application' })
@@ -1098,8 +1074,9 @@ describe('application detail', () => {
     expect(await screen.findByRole('heading', { name: 'Applications' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'payments-api' })).not.toBeInTheDocument()
     await waitFor(() => {
-      expect(screen.queryByRole('link', { name: /payments-api/ })).not.toBeInTheDocument()
+      expect(screen.getByText('No applications yet')).toBeInTheDocument()
     })
+    expect(screen.queryByRole('link', { name: /payments-api/ })).not.toBeInTheDocument()
   })
 
   // The record and its GitHub values are deliberately preserved, so the offboarded
@@ -1108,7 +1085,26 @@ describe('application detail', () => {
     mockAPI({ applications: [buildApplication({ status: 'offboarded' })] })
     renderApp('/applications?status=offboarded')
 
-    expect(await screen.findByRole('link', { name: /payments-api/ })).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'payments-api' })).toBeInTheDocument()
+  })
+
+  it('does not report missing resources or a pending sync once offboarded', async () => {
+    mockAPI({
+      applications: [
+        buildApplication({
+          status: 'offboarded',
+          targets: [
+            buildTarget({ status: 'offboarded', syncStatus: 'Unknown', healthStatus: 'Missing' }),
+          ],
+        }),
+      ],
+    })
+    renderApp('/applications/onboarding-1')
+
+    const row = await screen.findByRole('group', { name: 'Deployment target prod-us-east' })
+    expect(within(row).getByText('Offboarded')).toBeInTheDocument()
+    expect(within(row).queryByText(/missing/i)).not.toBeInTheDocument()
+    expect(screen.queryByLabelText(/^Application sync:/)).not.toBeInTheDocument()
   })
 
   it('hides offboarded applications from the default list', async () => {
@@ -1117,8 +1113,9 @@ describe('application detail', () => {
 
     expect(await screen.findByRole('heading', { name: 'Applications' })).toBeInTheDocument()
     await waitFor(() => {
-      expect(screen.queryByRole('link', { name: /payments-api/ })).not.toBeInTheDocument()
+      expect(screen.getByText('No applications yet')).toBeInTheDocument()
     })
+    expect(screen.queryByRole('link', { name: /payments-api/ })).not.toBeInTheDocument()
   })
 
   it('polls every five seconds until the deployment reaches a terminal state', async () => {
@@ -1164,8 +1161,9 @@ describe('application detail', () => {
     )
     renderApp('/applications/onboarding-1')
 
-    const state = await screen.findByRole('status')
-    expect(state).toHaveTextContent('Loading application…')
+    const state = await screen.findByRole('alert')
+    expect(state).toHaveTextContent('Application could not be loaded')
+    expect(screen.getByText('This page keeps trying on its own.')).toBeInTheDocument()
     expect(state).toHaveTextContent('database is unavailable')
     expect(within(state).getByRole('button', { name: 'Try again' })).toBeInTheDocument()
   })
@@ -1186,7 +1184,6 @@ describe('application onboarding form', () => {
     ).toBeInTheDocument()
     await user.type(screen.getByLabelText('Application name'), 'payments-api')
     expect(screen.queryByLabelText('Namespace')).not.toBeInTheDocument()
-    await next(user)
     await user.selectOptions(screen.getByLabelText('Environment'), 'prod')
     await user.selectOptions(screen.getByLabelText('Region'), 'us-east-1')
     await next(user)
@@ -1221,7 +1218,7 @@ describe('application onboarding form', () => {
       }),
     ).toBeInTheDocument()
     expect(within(preview).getByRole('row', { name: 'GitHub Branch main' })).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Onboard' }))
+    await user.click(screen.getByRole('button', { name: 'Onboard to 1 cluster' }))
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
@@ -1246,7 +1243,8 @@ describe('application onboarding form', () => {
       await screen.findByRole('heading', { name: 'payments-api', level: 1 }),
     ).toBeInTheDocument()
     expect(screen.getByLabelText('Application sync: Out of Sync')).toBeInTheDocument()
-    expect(screen.getByText('registry.example.test/payments-api:2.4.1')).toBeInTheDocument()
+    expect(screen.getByTitle('registry.example.test/payments-api:2.4.1')).toHaveTextContent('2.4.1')
+    await user.click(screen.getByRole('tab', { name: 'Chart & values' }))
     expect(screen.getByText('payments-api-prod-us-east-1')).toBeInTheDocument()
   })
 
@@ -1261,12 +1259,11 @@ describe('application onboarding form', () => {
 
     await user.type(screen.getByLabelText('Application name'), 'payments-api')
     await next(user)
-    await next(user)
     await user.click(await screen.findByRole('checkbox'))
     await next(user)
     expect(screen.queryByLabelText('Base Helm values YAML')).not.toBeInTheDocument()
     await next(user)
-    await user.click(screen.getByRole('button', { name: 'Onboard' }))
+    await user.click(screen.getByRole('button', { name: 'Onboard to 1 cluster' }))
 
     await waitFor(() => {
       const posted = fetchMock.mock.calls.find(
@@ -1298,12 +1295,11 @@ describe('application onboarding form', () => {
     // The Onboard button lives on the review step, so walk a valid release there.
     await user.type(screen.getByLabelText('Application name'), 'payments-api')
     await next(user)
-    await next(user)
     await user.click(await screen.findByRole('checkbox'))
     await next(user)
     await next(user)
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Onboard' })).toBeDisabled()
+      expect(screen.getByRole('button', { name: 'Onboard to 1 cluster' })).toBeDisabled()
     })
   })
 
@@ -1314,7 +1310,6 @@ describe('application onboarding form', () => {
 
     await screen.findByRole('heading', { name: 'Onboard an application' })
     await user.type(screen.getByLabelText('Application name'), 'payments-api')
-    await next(user)
     await next(user)
     await next(user)
 
