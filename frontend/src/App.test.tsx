@@ -195,6 +195,20 @@ describe('App', () => {
     expect(await screen.findByText(/Scaling workers to 5 nodes/)).toBeInTheDocument()
   })
 
+  it('scales a node pool that has no upper bound', async () => {
+    mockAPI({ poolMaxCount: null })
+    renderApp('/clusters')
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('button', { name: /^prod-us-east/ }))
+    const desiredInput = await screen.findByRole('spinbutton', { name: 'Desired nodes' })
+    await user.clear(desiredInput)
+    await user.type(desiredInput, '50')
+    await user.click(screen.getByRole('button', { name: 'Review scale' }))
+
+    expect(screen.getByRole('heading', { name: 'Scale workers?' })).toBeInTheDocument()
+  })
+
   // Both the drawer and its confirmation used to listen for Escape on `window`,
   // so one keypress tore down both and the operator lost the whole drawer for
   // declining a scale. The dialogs are stacked layers now, and Escape is only
@@ -259,7 +273,9 @@ describe('App', () => {
     mockAPI()
     renderApp('/nope')
 
-    expect(await screen.findByText('Page not found')).toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', { name: 'Page not found', level: 1 }),
+    ).toBeInTheDocument()
   })
 
   it('switches the theme and remembers the choice', async () => {

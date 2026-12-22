@@ -38,6 +38,10 @@ export function DetailHeader({
         <div className="detail-identity-copy">
           <div className="detail-title-row">
             <h1 id="application-heading">{record.name}</h1>
+            {/* Sync alone misleads: a degraded release is still "Synced". */}
+            <span aria-label={`Application status: ${record.status}`} className="detail-sync">
+              <StatusBadge status={record.status} />
+            </span>
             <span aria-label={`Application sync: ${sync}`} className="detail-sync">
               <StatusBadge
                 status={sync}

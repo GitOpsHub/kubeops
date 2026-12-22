@@ -33,7 +33,7 @@ Run these commands from the repository root:
 - `make db-up` — start the local PostgreSQL 18 container.
 - `make test` — run frontend and backend tests.
 - `make test-integration` — verify migrations and inventory lifecycle against PostgreSQL. Runs against a dedicated `kubeops_test` database (created on demand) because the tests truncate every table; they refuse to run against the `kubeops` development database.
-- `make lint` — run ESLint and `go vet`.
+- `make lint` — run ESLint, the TypeScript type check, and `go vet`.
 - `make build` — build the UI and API.
 
 Run `cd frontend && npm install` after cloning. Copy `.env.example` to the ignored root `.env` for local settings. Never commit Kubernetes credentials.
@@ -53,6 +53,10 @@ Tests must not reach a cloud provider. When asserting on credentials, inspect th
 ## Commit & Pull Request Guidelines
 
 History contains only `Initial commit`; use imperative subjects such as `Add onboarding API endpoint`. Keep commits focused. Pull requests must explain motivation, implementation, validation, configuration changes, and rollout risks. Link issues and include screenshots for UI changes. Never add automated-tool attribution.
+
+## Agent Workflow
+
+`.claude/agents/` defines one Claude Code agent per delivery stage: `planner`, `backend-engineer`, `frontend-engineer`, `qa-verifier`, `code-reviewer`, and `release-manager`. Run `/sdlc <change>` to take a change through all of them, or ask for one by name. The planner, verifier, and reviewer are told not to edit files, and no agent commits, pushes, or deploys.
 
 ## Tooling Notes
 

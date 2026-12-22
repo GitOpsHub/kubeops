@@ -20,7 +20,7 @@ make test
 - `make test-integration` — migrations and inventory lifecycle against the
   dedicated `kubeops_test` database. It truncates every table and refuses to run
   against the `kubeops` development database.
-- `make lint` — ESLint and `go vet`. Run `gofmt` on all Go code.
+- `make lint` — ESLint, the TypeScript type check, and `go vet`. Run `gofmt` on all Go code.
 
 ## Architecture notes
 

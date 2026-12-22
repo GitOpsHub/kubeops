@@ -196,7 +196,7 @@ export function SourcesPage() {
                   </div>
                   <div className="source-sync">
                     <StatusBadge status={displayedStatus(source, staleMs)} />
-                    <span>
+                    <span className="source-sync-detail">
                       {lastSyncLabel(source)}
                       {run?.status === 'succeeded' &&
                         ` · ${plural(run.discoveredCount, 'cluster')} found`}
@@ -204,7 +204,6 @@ export function SourcesPage() {
                   </div>
                   <Button
                     size="sm"
-                    variant="ghost"
                     onClick={() => void syncSource(source)}
                     disabled={!source.enabled || syncing.has(source.id)}
                     loading={syncing.has(source.id)}

@@ -125,16 +125,10 @@
   font-weight: 500;
 }
 
-.environment-tag--dev {
-  --tone: var(--accent);
-}
-
-.environment-tag--qa {
-  --tone: var(--warn);
-}
-
+/* Never a status colour: a green "prod" beside a red "failed" reads as health.
+   Only production is singled out, because that is where care is due. */
 .environment-tag--prod {
-  --tone: var(--ok);
+  --tone: var(--accent);
 }
 
 /* Tiles ------------------------------------------------------------------- */
@@ -151,8 +145,6 @@
 }
 
 .application-tile {
-  --tone: var(--border-strong);
-
   display: grid;
   gap: var(--space-3);
   align-content: start;
@@ -160,7 +152,6 @@
   padding: var(--space-4);
   background: var(--surface);
   border: 1px solid var(--border);
-  border-left: 3px solid var(--tone);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-sm);
   transition:
@@ -169,19 +160,8 @@
 }
 
 .application-tile:hover {
+  border-color: var(--border-strong);
   box-shadow: var(--shadow-md);
-}
-
-.application-tile--converged {
-  --tone: var(--ok);
-}
-
-.application-tile--reconciling {
-  --tone: var(--warn);
-}
-
-.application-tile--diverged {
-  --tone: var(--err);
 }
 
 .application-tile-head {

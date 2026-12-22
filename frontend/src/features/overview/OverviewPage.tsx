@@ -90,9 +90,11 @@ function sourceNeedsAttention(source: CloudSource, staleMs: number) {
   )
 }
 
-const healthOrder: OnboardingStatus[] = [...onboardingStatuses].sort(
-  (left, right) => statusSeverity[right] - statusSeverity[left],
-)
+// Offboarded releases are left out of the listing this page loads, so a row for
+// them could only ever read zero.
+const healthOrder: OnboardingStatus[] = onboardingStatuses
+  .filter((status) => status !== 'offboarded')
+  .sort((left, right) => statusSeverity[right] - statusSeverity[left])
 
 export function OverviewPage() {
   const load = useCallback((signal: AbortSignal) => loadOverview(signal), [])
@@ -210,53 +212,51 @@ export function OverviewPage() {
           </div>
 
           <div className="overview-grid">
-            <Card
-              title="Clusters by provider"
-              description={summary ? plural(fleetTotal, 'discovered cluster') : undefined}
-              actions={
-                <Link className={buttonClass('ghost', 'sm')} to="/clusters">
-                  View all
-                </Link>
-              }
-              flush
-            >
+            <Card title="Needs attention" flush>
               {!summary ? (
                 <OverviewSkeletonList />
-              ) : fleetTotal === 0 ? (
+              ) : summary.attentionApps.length === 0 && summary.attentionSources.length === 0 ? (
                 <EmptyState
                   compact
-                  title="No clusters discovered yet"
-                  description="Enable a cloud source and run a sync to pull clusters in."
-                  action={
-                    <Link className={buttonClass('secondary', 'sm')} to="/sources">
-                      Open cloud sources
-                    </Link>
-                  }
+                  title="Nothing needs attention"
+                  description="Every application has settled and every source synced recently."
                 />
               ) : (
-                <ul className="provider-bars">
-                  {providers
-                    .filter((provider) => summary.providerCounts[provider] > 0)
-                    .map((provider) => (
-                      <li key={provider}>
-                        <ProviderLogo provider={provider} className="provider-bars-logo" />
-                        <span className="provider-bars-name">
-                          {providerLabels[provider]}
-                          <small>{providerNames[provider]}</small>
+                <ul className="overview-list">
+                  {summary.attentionApps.slice(0, 6).map((group) => (
+                    <li key={`app-${group.key}`}>
+                      <Link
+                        className="overview-list-link"
+                        to={`/applications/${group.applicationId}`}
+                      >
+                        <span className="overview-list-copy">
+                          <strong>{group.name}</strong>
+                          <small>
+                            {group.environments.join(' · ') || 'no environment'} ·{' '}
+                            {plural(group.targets.length, 'target')}
+                          </small>
                         </span>
-                        <span className="provider-bars-track" aria-hidden="true">
-                          <span
-                            className={`provider-bars-fill provider-bars-fill--${provider}`}
-                            style={{
-                              width: `${(summary.providerCounts[provider] / providerMax) * 100}%`,
-                            }}
-                          />
+                        <StatusBadge status={group.status} />
+                      </Link>
+                    </li>
+                  ))}
+                  {summary.attentionSources.map((source) => (
+                    <li key={`source-${source.id}`}>
+                      <Link className="overview-list-link" to="/sources">
+                        <ProviderLogo provider={source.provider} className="overview-list-logo" />
+                        <span className="overview-list-copy">
+                          <strong>{source.name}</strong>
+                          <small>
+                            {source.lastSyncError ||
+                              `Last synced ${relativeTime(source.lastSyncAt).toLowerCase()}`}
+                          </small>
                         </span>
-                        <strong className="provider-bars-count">
-                          {summary.providerCounts[provider]}
-                        </strong>
-                      </li>
-                    ))}
+                        <StatusBadge
+                          status={source.lastSyncStatus === 'failed' ? 'failed' : 'stale'}
+                        />
+                      </Link>
+                    </li>
+                  ))}
                 </ul>
               )}
             </Card>
@@ -315,51 +315,54 @@ export function OverviewPage() {
               )}
             </Card>
 
-            <Card title="Needs attention" flush>
+            <Card
+              title="Clusters by provider"
+              description={summary ? plural(fleetTotal, 'discovered cluster') : undefined}
+              actions={
+                <Link className={buttonClass('ghost', 'sm')} to="/clusters">
+                  View all
+                </Link>
+              }
+              flush
+            >
               {!summary ? (
                 <OverviewSkeletonList />
-              ) : summary.attentionApps.length === 0 && summary.attentionSources.length === 0 ? (
+              ) : fleetTotal === 0 ? (
                 <EmptyState
                   compact
-                  title="Nothing needs attention"
-                  description="Every application has settled and every source synced recently."
+                  title="No clusters discovered yet"
+                  description="Enable a cloud source and run a sync to pull clusters in."
+                  action={
+                    <Link className={buttonClass('secondary', 'sm')} to="/sources">
+                      Open cloud sources
+                    </Link>
+                  }
                 />
               ) : (
-                <ul className="overview-list">
-                  {summary.attentionApps.slice(0, 6).map((group) => (
-                    <li key={`app-${group.key}`}>
-                      <Link
-                        className="overview-list-link"
-                        to={`/applications/${group.applicationId}`}
-                      >
-                        <span className="overview-list-copy">
-                          <strong>{group.name}</strong>
-                          <small>
-                            {group.environments.join(' · ') || 'no environment'} ·{' '}
-                            {plural(group.targets.length, 'target')}
-                          </small>
+                <ul className="provider-bars">
+                  {providers
+                    .filter((provider) => summary.providerCounts[provider] > 0)
+                    .sort((a, b) => summary.providerCounts[b] - summary.providerCounts[a])
+                    .map((provider) => (
+                      <li key={provider}>
+                        <ProviderLogo provider={provider} className="provider-bars-logo" />
+                        <span className="provider-bars-name">
+                          {providerLabels[provider]}
+                          <small>{providerNames[provider]}</small>
                         </span>
-                        <StatusBadge status={group.status} />
-                      </Link>
-                    </li>
-                  ))}
-                  {summary.attentionSources.map((source) => (
-                    <li key={`source-${source.id}`}>
-                      <Link className="overview-list-link" to="/sources">
-                        <ProviderLogo provider={source.provider} className="overview-list-logo" />
-                        <span className="overview-list-copy">
-                          <strong>{source.name}</strong>
-                          <small>
-                            {source.lastSyncError ||
-                              `Last synced ${relativeTime(source.lastSyncAt).toLowerCase()}`}
-                          </small>
+                        <span className="provider-bars-track" aria-hidden="true">
+                          <span
+                            className={`provider-bars-fill provider-bars-fill--${provider}`}
+                            style={{
+                              width: `${(summary.providerCounts[provider] / providerMax) * 100}%`,
+                            }}
+                          />
                         </span>
-                        <StatusBadge
-                          status={source.lastSyncStatus === 'failed' ? 'failed' : 'stale'}
-                        />
-                      </Link>
-                    </li>
-                  ))}
+                        <strong className="provider-bars-count">
+                          {summary.providerCounts[provider]}
+                        </strong>
+                      </li>
+                    ))}
                 </ul>
               )}
             </Card>
@@ -383,7 +386,7 @@ export function OverviewPage() {
                 />
               ) : (
                 <ul className="overview-list">
-                  {(data?.runs ?? []).slice(0, 6).map((run) => (
+                  {(data?.runs ?? []).slice(0, 5).map((run) => (
                     <li key={run.id} className="overview-list-row">
                       <span className={`sync-dot sync-dot--${run.status}`} aria-hidden="true" />
                       <span className="overview-list-copy">

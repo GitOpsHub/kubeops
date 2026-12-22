@@ -179,6 +179,8 @@ type fakeApplicationOnboarder struct {
 	terminated  string
 	rollbackID  string
 	rollbackSHA string
+	// ctxErr is the state of the context a mutation was handed.
+	ctxErr error
 }
 
 func (f *fakeApplicationOnboarder) Reconcile(context.Context) {
@@ -270,9 +272,10 @@ func (f *fakeApplicationOnboarder) RevisionValues(
 }
 
 func (f *fakeApplicationOnboarder) Create(
-	_ context.Context,
+	ctx context.Context,
 	input onboarding.CreateInput,
 ) (model.ApplicationOnboarding, error) {
+	f.ctxErr = ctx.Err()
 	f.input = input
 	return f.record, f.err
 }
@@ -310,18 +313,20 @@ func (f *fakeApplicationOnboarder) Rollback(
 	return f.record, f.err
 }
 func (f *fakeApplicationOnboarder) Scale(
-	_ context.Context,
+	ctx context.Context,
 	id string,
 	replicas int32,
 ) (model.ApplicationOnboarding, error) {
+	f.ctxErr = ctx.Err()
 	f.scaleID = id
 	f.replicas = replicas
 	return f.record, f.err
 }
 func (f *fakeApplicationOnboarder) Offboard(
-	_ context.Context,
+	ctx context.Context,
 	id string,
 ) (model.ApplicationOnboarding, error) {
+	f.ctxErr = ctx.Err()
 	f.offboardID = id
 	return f.record, f.err
 }

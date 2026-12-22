@@ -131,6 +131,8 @@
 
 .onboarding-table .data-table td {
   height: 40px;
+  /* The frame scrolls sideways; wrapping broke cluster names at each hyphen. */
+  white-space: nowrap;
 }
 
 .onboarding-table-caption {

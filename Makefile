@@ -49,6 +49,7 @@ test-chart:
 
 lint:
 	cd frontend && npm run lint
+	cd frontend && npm run typecheck
 	cd backend && go vet ./...
 
 build:

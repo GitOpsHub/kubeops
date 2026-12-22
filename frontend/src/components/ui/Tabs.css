@@ -42,3 +42,8 @@
   padding-top: var(--space-4);
   border-radius: var(--radius-sm);
 }
+
+/* A page already spaces its children; adding the padding doubled the gap. */
+.page > .tabpanel {
+  padding-top: 0;
+}

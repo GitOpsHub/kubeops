@@ -8,7 +8,6 @@
   display: grid;
   gap: var(--space-4);
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-items: start;
 }
 
 .overview-skeleton {
@@ -112,9 +111,14 @@
   background: var(--ok);
 }
 
-.health-bar-segment--progressing,
 .health-bar-segment--partial {
   background: var(--warn);
+}
+
+/* Same hue as partial, since both are warnings, but lighter: on its way rather
+   than stuck. */
+.health-bar-segment--progressing {
+  background: color-mix(in srgb, var(--warn) 45%, var(--surface));
 }
 
 .health-bar-segment--failed {
@@ -124,7 +128,7 @@
 .health-legend {
   display: grid;
   gap: var(--space-1);
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   list-style: none;
 }
 

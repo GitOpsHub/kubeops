@@ -68,6 +68,8 @@ export type MockState = {
   resources: ResourceNode[]
   manifest: string
   desiredManifest: string
+  /** Upper bound of the one node pool; null when the provider sets none. */
+  poolMaxCount: number | null
   /** Refs the UI asked to delete, in order. */
   deletedResources: ResourceRef[]
   scaledReplicas: number | null
@@ -111,6 +113,7 @@ export function mockAPI(initial: Partial<MockState> = {}) {
     resources: initial.resources ?? [],
     manifest: initial.manifest ?? '{"kind":"Deployment"}',
     desiredManifest: initial.desiredManifest ?? initial.manifest ?? '{"kind":"Deployment"}',
+    poolMaxCount: initial.poolMaxCount === undefined ? 10 : initial.poolMaxCount,
     deletedResources: [],
     scaledReplicas: initial.scaledReplicas ?? null,
     clusters: initial.clusters ?? [buildCluster(initial.clusterStatus ?? 'active')],
@@ -313,7 +316,7 @@ export function mockAPI(initial: Partial<MockState> = {}) {
             name: 'workers',
             desiredCount: 3,
             minCount: 1,
-            maxCount: 10,
+            maxCount: state.poolMaxCount,
             autoscaling: 'unknown',
             status: 'active',
             machineType: 'm6i.large',

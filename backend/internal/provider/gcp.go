@@ -43,6 +43,9 @@ func (g GCP) Discover(ctx context.Context, source model.CloudSource) ([]model.Cl
 	if err != nil {
 		return nil, fmt.Errorf("list GKE clusters for project %s: %w", source.ScopeID, err)
 	}
+	if err := completeGKEListing(source.ScopeID, response); err != nil {
+		return nil, err
+	}
 
 	clusters := make([]model.Cluster, 0, len(response.Clusters))
 	for _, value := range response.Clusters {
@@ -86,4 +89,16 @@ func (g GCP) Discover(ctx context.Context, source model.CloudSource) ([]model.Cl
 		})
 	}
 	return clusters, nil
+}
+
+// completeGKEListing rejects a partial answer. GKE reports zones it could not
+// reach in MissingZones instead of failing the call, and the store marks every
+// cluster absent from a successful sync as removed, so accepting the list would
+// retire live clusters for the length of a zone outage.
+func completeGKEListing(project string, response *containerpb.ListClustersResponse) error {
+	if len(response.MissingZones) == 0 {
+		return nil
+	}
+	return fmt.Errorf("list GKE clusters for project %s: no answer from %s",
+		project, strings.Join(response.MissingZones, ", "))
 }

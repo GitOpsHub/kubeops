@@ -207,8 +207,10 @@ export function ClusterDetailDrawer({
       return
     }
     const min = pool.minCount ?? 0
-    if (value < min || (pool.maxCount !== undefined && value > pool.maxCount)) {
-      const range = pool.maxCount !== undefined ? `between ${min} and ${pool.maxCount}` : `at least ${min}`
+    // The API sends null for an unbounded pool, and `value > null` is true.
+    const max = pool.maxCount
+    if (value < min || (max !== null && value > max)) {
+      const range = max !== null ? `between ${min} and ${max}` : `at least ${min}`
       setScaleMessage(`Enter a whole number of nodes ${range}.`)
       return
     }
@@ -324,7 +326,7 @@ export function ClusterDetailDrawer({
                             {pool.machineType || 'Machine type not reported'}
                           </small>
                         </div>
-                        <StatusBadge status={pool.status} />
+                        <StatusBadge status={pool.status.toLowerCase()} />
                       </div>
                       <dl className="node-pool-facts">
                         <div>

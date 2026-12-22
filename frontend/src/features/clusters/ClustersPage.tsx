@@ -27,6 +27,13 @@ const searchDebounceMs = 250
 
 type ProviderFilter = Provider | 'all'
 
+const endpointLabels: Record<Cluster['endpointAccess'], string> = {
+  public: 'public',
+  private: 'private',
+  both: 'public + private',
+  unknown: 'endpoint unknown',
+}
+
 export function ClustersPage() {
   const [provider, setProvider] = useState<ProviderFilter>('all')
   const [globalSearch, setGlobalSearch] = useState('')
@@ -120,35 +127,26 @@ export function ClustersPage() {
               {cluster.name}
             </strong>
             <small className="truncate" title={cluster.sourceName}>
-              {cluster.sourceName} <span className="endpoint-tag">{cluster.endpointAccess}</span>
+              {providerLabels[cluster.provider]} · {cluster.sourceName}{' '}
+              <span className="endpoint-tag" title="Kubernetes API endpoint access">
+                {endpointLabels[cluster.endpointAccess]}
+              </span>
             </small>
           </span>
         </button>
       ),
     },
     {
-      id: 'provider',
-      header: 'Provider',
-      className: 'col-provider',
-      cell: (cluster) => (
-        <span className="provider-cell">
-          <ProviderLogo provider={cluster.provider} className="provider-cell-logo" />
-          {providerLabels[cluster.provider]}
-        </span>
-      ),
-    },
-    {
       id: 'location',
       header: 'Location',
       className: 'col-location',
-      cell: (cluster) => (
-        <span className="cell-stack">
-          <span className="mono">{cluster.location}</span>
-          <small className="mono" title={cluster.kubernetesVersion || undefined}>
-            {cluster.kubernetesVersion || '—'}
-          </small>
-        </span>
-      ),
+      cell: (cluster) => <span className="mono">{cluster.location}</span>,
+    },
+    {
+      id: 'version',
+      header: 'Kubernetes',
+      className: 'col-version',
+      cell: (cluster) => <span className="mono">{cluster.kubernetesVersion || '—'}</span>,
     },
     {
       id: 'nodes',

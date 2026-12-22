@@ -88,7 +88,7 @@ describe('clusters page', () => {
     renderClusters()
 
     const name = await screen.findByRole('button', { name: /^prod-us-east/ })
-    await user.click(within(name.closest('tr') as HTMLElement).getByText('EKS'))
+    await user.click(within(name.closest('tr') as HTMLElement).getByText('us-east-1'))
     const sheet = await screen.findByRole('dialog', { name: 'prod-us-east' })
     await user.click(within(sheet).getByRole('button', { name: 'Close cluster details' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())

@@ -68,7 +68,7 @@
 }
 
 .source-count span,
-.source-sync span {
+.source-sync-detail {
   color: var(--text-subtle);
   font-size: var(--text-2xs);
 }
