@@ -1,0 +1,11 @@
+.status-mark {
+  flex: 0 0 auto;
+  color: var(--tone-solid);
+}
+
+/* The one mark that moves, and only for work really in flight. */
+.is-in-flight .mark-ring {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: spin 1.6s linear infinite;
+}

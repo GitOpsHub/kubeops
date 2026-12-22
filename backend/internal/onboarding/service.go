@@ -1171,6 +1171,10 @@ func (s *Service) validateInput(input CreateInput) error {
 	if err := yaml.Unmarshal([]byte(input.ValuesYAML), &document); err != nil {
 		return ValidationError{Message: "valuesYaml must contain valid YAML"}
 	}
+	// Parsing into a node accepts these, but nothing downstream can use them.
+	if checkYAMLStructure(&document) != nil {
+		return ValidationError{Message: "valuesYaml must not be nested too deeply or contain itself through an alias"}
+	}
 	if len(document.Content) == 0 || document.Content[0].Kind != yaml.MappingNode {
 		return ValidationError{Message: "valuesYaml must contain a top-level mapping"}
 	}
@@ -1189,6 +1193,11 @@ func (s *Service) validateInput(input CreateInput) error {
 		var regionDocument yaml.Node
 		if err := yaml.Unmarshal([]byte(values), &regionDocument); err != nil {
 			return ValidationError{Message: fmt.Sprintf("%s values must contain valid YAML", region)}
+		}
+		if checkYAMLStructure(&regionDocument) != nil {
+			return ValidationError{Message: fmt.Sprintf(
+				"%s values must not be nested too deeply or contain themselves through an alias", region,
+			)}
 		}
 		if len(regionDocument.Content) == 0 || regionDocument.Content[0].Kind != yaml.MappingNode {
 			return ValidationError{

@@ -68,8 +68,7 @@ describe('layoutResourceGraph', () => {
     for (const a of nodes) {
       for (const b of nodes) {
         if (a.uid === b.uid) continue
-        const apart =
-          Math.abs(a.x - b.x) >= cardWidth || Math.abs(a.y - b.y) >= cardHeight
+        const apart = Math.abs(a.x - b.x) >= cardWidth || Math.abs(a.y - b.y) >= cardHeight
         expect(apart, `${a.uid} overlaps ${b.uid}`).toBe(true)
       }
     }
@@ -152,9 +151,7 @@ describe('layoutResourceGraph', () => {
       'Controllers',
       'Pods',
     ])
-    expect(edges.map((edge) => edge.id)).toContain(
-      'routes:external-load-balancer:svc->svc',
-    )
+    expect(edges.map((edge) => edge.id)).toContain('routes:external-load-balancer:svc->svc')
     expect(edges.map((edge) => edge.id)).toContain('routes:svc->dep')
   })
 
@@ -205,6 +202,44 @@ describe('edgePath', () => {
   })
 })
 
+describe('edges to a child that is not to the right', () => {
+  /** Every x the path passes through, in order. */
+  const xs = (path: string) =>
+    [...path.matchAll(/M (\S+)|H (\S+)|A \S+ \S+ 0 0 \d (\S+)/g)].map((match) =>
+      Number(match[1] ?? match[2] ?? match[3]),
+    )
+
+  it('joins the facing sides of a StatefulSet and the claim left of it', () => {
+    const { edges, nodes } = layoutResourceGraph([
+      node({ uid: 'sts', kind: 'StatefulSet', name: 'redis' }),
+      node({ uid: 'pvc', kind: 'PersistentVolumeClaim', name: 'data', parentUid: 'sts' }),
+      node({ uid: 'pod', kind: 'Pod', name: 'redis-0', parentUid: 'sts' }),
+    ])
+    const byUid = new Map(nodes.map((item) => [item.uid, item]))
+    const edge = edges.find((item) => item.to === 'pvc')!
+    expect(edge.fromX).toBe(byUid.get('sts')!.x)
+    expect(edge.toX).toBe(byUid.get('pvc')!.x + cardWidth)
+
+    // Leftwards all the way: any step back to the right is the kink.
+    const path = xs(edgePath(edge))
+    expect(path.length).toBeGreaterThan(2)
+    expect(path).toEqual([...path].sort((a, b) => b - a))
+  })
+
+  it('goes around the gap to a child in the same lane', () => {
+    const { edges } = layoutResourceGraph([
+      node({ uid: 'cron', kind: 'CronJob', name: 'nightly' }),
+      node({ uid: 'job', kind: 'Job', name: 'nightly-1', parentUid: 'cron' }),
+    ])
+    const [edge] = edges
+    expect(edge.fromX).toBe(edge.toX)
+    const path = xs(edgePath(edge))
+    // Never across the cards, nor into the next lane.
+    expect(Math.min(...path)).toBe(edge.fromX)
+    expect(Math.max(...path)).toBeLessThan(edge.fromX + columnGap)
+  })
+})
+
 describe('sortResources', () => {
   it('sorts by age using the timestamp, not the formatted label', () => {
     const nodes = [
@@ -212,10 +247,7 @@ describe('sortResources', () => {
       node({ uid: 'new', name: 'new', createdAt: '2026-07-01T00:00:00Z' }),
     ]
 
-    expect(sortResources(nodes, 'createdAt', 'asc').map((item) => item.uid)).toEqual([
-      'old',
-      'new',
-    ])
+    expect(sortResources(nodes, 'createdAt', 'asc').map((item) => item.uid)).toEqual(['old', 'new'])
     expect(sortResources(nodes, 'createdAt', 'desc').map((item) => item.uid)).toEqual([
       'new',
       'old',
@@ -228,10 +260,7 @@ describe('sortResources', () => {
       node({ uid: '2', kind: 'Pod', name: 'alpha' }),
     ]
 
-    expect(sortResources(nodes, 'kind', 'asc').map((item) => item.name)).toEqual([
-      'alpha',
-      'zebra',
-    ])
+    expect(sortResources(nodes, 'kind', 'asc').map((item) => item.name)).toEqual(['alpha', 'zebra'])
     // Reversing the column must not reshuffle rows that tie on it.
     expect(sortResources(nodes, 'kind', 'desc').map((item) => item.name)).toEqual([
       'alpha',

@@ -1,6 +1,12 @@
 .page-header {
   display: grid;
   gap: var(--space-2);
+  padding: 0 var(--inset);
+}
+
+/* On the sheet the header is a region of its own. */
+.page--sheet > .page-header {
+  padding-block: 20px;
 }
 
 .page-back {
@@ -8,10 +14,10 @@
   gap: var(--space-1);
   align-items: center;
   justify-self: start;
+  min-height: 24px;
   color: var(--text-muted);
   font-size: var(--text-xs);
   text-decoration: none;
-  border-radius: var(--radius-xs);
 }
 
 .page-back:hover {
@@ -21,11 +27,6 @@
 .page-back svg {
   width: 14px;
   height: 14px;
-  fill: none;
-  stroke: currentcolor;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-width: 1.6;
 }
 
 .page-header-row {
@@ -38,6 +39,7 @@
 
 .page-header-identity {
   display: flex;
+  flex: 1 1 320px;
   gap: var(--space-3);
   align-items: center;
   min-width: 0;
@@ -45,7 +47,7 @@
 
 .page-header-copy {
   display: grid;
-  gap: var(--space-1);
+  gap: 2px;
   min-width: 0;
 }
 
@@ -53,37 +55,50 @@
   overflow-wrap: anywhere;
 }
 
+.page-header-copy .page-title--quiet {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-sm);
+}
+
+.page-lead {
+  font-size: var(--text-2xl);
+  font-stretch: 92%;
+  font-weight: var(--weight-semibold);
+  letter-spacing: -0.01em;
+  line-height: var(--leading-2xl);
+  text-wrap: balance;
+}
+
 .page-description {
-  max-width: 72ch;
+  max-width: var(--measure);
   color: var(--text-muted);
 }
 
-.page-header-side {
-  display: grid;
-  gap: var(--space-2);
-  justify-items: end;
-}
-
+/* Shrinks so its buttons can wrap: at 320px two of them are wider than the page. */
 .page-actions {
   display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
   flex-wrap: wrap;
   gap: var(--space-2);
   align-items: center;
-  justify-content: flex-end;
 }
 
 .page-meta {
   color: var(--text-subtle);
   font-size: var(--text-2xs);
+  line-height: var(--leading-2xs);
 }
 
-@media (max-width: 720px) {
-  .page-header-side {
-    justify-items: start;
-    width: 100%;
+@media (max-width: 640px) {
+  .page--sheet > .page-header {
+    padding-block: var(--space-4);
   }
 
-  .page-actions {
-    justify-content: flex-start;
+  .page-lead {
+    font-size: var(--text-xl);
+    line-height: var(--leading-xl);
   }
 }

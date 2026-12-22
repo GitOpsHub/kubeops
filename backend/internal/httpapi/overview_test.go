@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/GitOpsHub/kubeops/backend/internal/config"
 	"github.com/GitOpsHub/kubeops/backend/internal/model"
@@ -57,6 +58,7 @@ func TestOverview(t *testing.T) {
 			onboarder := &fakeApplicationOnboarder{}
 			handler := NewHandlerWithOnboarding(config.Config{
 				CloudSources: test.sources, BackgroundWorkers: test.background,
+				SyncInterval: 30 * time.Minute,
 			}, repository, &fakeClusterManager{}, onboarder)
 			response := httptest.NewRecorder()
 			handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/overview", nil))
@@ -66,6 +68,10 @@ func TestOverview(t *testing.T) {
 			}
 			if !reflect.DeepEqual(repository.overviewSources, test.wantScope) {
 				t.Fatalf("unexpected scope: %#v", repository.overviewSources)
+			}
+			// Staleness follows SYNC_INTERVAL rather than a fixed default.
+			if repository.overviewSyncInterval != 30*time.Minute {
+				t.Fatalf("unexpected sync interval: %s", repository.overviewSyncInterval)
 			}
 			if onboarder.reconcileCalls != test.wantReconcile {
 				t.Fatalf("expected %d reconcile calls, got %d", test.wantReconcile, onboarder.reconcileCalls)

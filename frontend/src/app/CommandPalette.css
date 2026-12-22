@@ -1,0 +1,190 @@
+/* The palette sits high on the screen, where the eye already is after the
+   shortcut, rather than centred like a confirmation. */
+.dialog-backdrop:has(> .command-palette) {
+  place-items: start center;
+  padding-top: min(12vh, 104px);
+}
+
+.command-palette.dialog {
+  max-width: 600px;
+  max-height: min(560px, calc(100dvh - 2 * var(--space-5)));
+  overflow: hidden;
+}
+
+.command-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.command-search {
+  display: flex;
+  flex: 0 0 auto;
+  gap: var(--space-3);
+  align-items: center;
+  height: 52px;
+  padding: 0 var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
+
+.command-search-icon {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  color: var(--text-muted);
+}
+
+.command-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  color: var(--text);
+  background: none;
+  border: 0;
+  outline: none;
+  font: inherit;
+  font-size: var(--text-md);
+}
+
+/* The caret and the highlighted row already show where focus is; the global
+   focus ring would box the whole search row inside the dialog. */
+.command-input:focus-visible {
+  outline: none;
+}
+
+.command-input::placeholder {
+  color: var(--text-subtle);
+}
+
+.command-spinner {
+  color: var(--text-muted);
+  border-width: 1.5px;
+}
+
+.command-results {
+  flex: 1;
+  min-height: 0;
+  padding: var(--space-1) var(--space-2) var(--space-2);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.command-group-label {
+  padding: var(--space-3) var(--space-2) var(--space-1);
+  color: var(--text-subtle);
+  font-size: var(--text-2xs);
+  line-height: var(--leading-2xs);
+}
+
+.command-option {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  min-height: var(--row-dense);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  user-select: none;
+}
+
+.command-option.is-active {
+  background: var(--surface-selected);
+}
+
+.command-option-icon {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  color: var(--text-muted);
+  stroke-width: 1.75;
+}
+
+.command-option-text {
+  display: flex;
+  flex: 1;
+  gap: var(--space-2);
+  align-items: baseline;
+  min-width: 0;
+}
+
+.command-option-label {
+  flex: 0 1 auto;
+  font-weight: var(--weight-medium);
+}
+
+.command-option-detail {
+  flex: 1 1 0;
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.command-option-type {
+  flex: 0 0 auto;
+  color: var(--text-subtle);
+  font-size: var(--text-2xs);
+}
+
+.command-option.is-active .command-option-type {
+  color: var(--text-muted);
+}
+
+.command-empty {
+  padding: var(--space-5) var(--space-4);
+  color: var(--text-muted);
+}
+
+.command-footer {
+  display: flex;
+  flex: 0 0 auto;
+  gap: var(--space-4);
+  align-items: center;
+  min-height: 36px;
+  padding: 0 var(--space-4);
+  color: var(--text-subtle);
+  border-top: 1px solid var(--border);
+  font-size: var(--text-2xs);
+}
+
+.command-footer-hint {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+}
+
+.command-footer-status {
+  margin-left: auto;
+}
+
+@media (max-width: 640px) {
+  .dialog-backdrop:has(> .command-palette) {
+    place-items: start stretch;
+    padding: var(--space-3);
+  }
+
+  .command-palette.dialog {
+    max-height: calc(100dvh - 2 * var(--space-3));
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+  }
+
+  .command-input {
+    font-size: 1rem;
+  }
+
+  .command-footer-hint,
+  .command-esc {
+    display: none;
+  }
+
+  /* Without the key hints it only holds a count, and there may be none. */
+  .command-footer:has(> .command-footer-status:empty) {
+    min-height: 0;
+    border-top: 0;
+  }
+
+  .command-footer-status {
+    margin-left: 0;
+  }
+}

@@ -1,109 +1,121 @@
-.cluster-stats {
-  display: grid;
-  gap: var(--space-3);
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+.cluster-removed-switch,
+.cluster-reset {
+  font-size: var(--text-xs);
 }
 
-.provider-filter .segment-count {
-  color: var(--text-subtle);
-  font-variant-numeric: tabular-nums;
+.clusters-behind {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  padding: var(--space-2) var(--inset);
+  color: var(--text-muted);
+  border-top: 1px solid var(--border);
+  font-size: var(--text-xs);
 }
 
-.provider-filter svg {
-  width: 16px;
-  height: 16px;
-}
-
-.cluster-global-search {
-  opacity: 0.85;
+.clusters-list {
+  min-width: 0;
+  border-top: 1px solid var(--border);
 }
 
 .cluster-name {
-  display: flex;
-  gap: var(--space-3);
+  overflow-wrap: anywhere;
+}
+
+.cluster-provider {
+  display: inline-flex;
+  gap: 6px;
   align-items: center;
-  max-width: 320px;
-  padding: 2px;
-  color: inherit;
-  text-align: left;
-  background: none;
-  border: 0;
-  border-radius: var(--radius-sm);
+  white-space: nowrap;
 }
 
-.cluster-name strong {
-  font-weight: 500;
+.cluster-provider svg {
+  width: 14px;
+  height: 14px;
 }
 
-.cluster-name:hover strong {
-  color: var(--accent);
+/* A mark beside text would otherwise set the cell's baseline. */
+.clusters-list td > :is(.status, .cluster-provider, .last-seen) {
+  vertical-align: top;
 }
 
-.cluster-logo-stack {
-  position: relative;
-  flex: 0 0 auto;
-  width: 30px;
-  height: 30px;
+/* One line per cluster; a narrow window scrolls the table instead. */
+.clusters-list .data-table td {
+  white-space: nowrap;
 }
 
-.cluster-logo {
-  width: 28px;
-  height: 28px;
+/* Leaves room for "Reset filters", so filtering does not push the count onto a
+   second line. */
+@media not (max-width: 1280px) {
+  .clusters-page .toolbar-search {
+    flex-basis: 200px;
+  }
+
+  .clusters-page .toolbar-row,
+  .clusters-page .toolbar-filters {
+    column-gap: var(--space-2);
+  }
 }
 
-.cluster-logo-badge {
-  position: absolute;
-  right: -3px;
-  bottom: -3px;
-  width: 16px;
-  height: 16px;
-  padding: 1px;
-  background: var(--surface);
-  border-radius: var(--radius-xs);
+/* Location, access, the source's name and a version's build are all in the
+   drawer, one click away; here they would push the later columns out of view. */
+@media (max-width: 1280px) {
+  .clusters-list :is(.cluster-access-column, .cluster-source-name, .cluster-version-build) {
+    display: none;
+  }
 }
 
-.endpoint-tag {
-  margin-left: var(--space-1);
-  padding: 0 5px;
+@media (max-width: 960px) {
+  .clusters-list .cluster-location-column {
+    display: none;
+  }
+}
+
+.cluster-version {
+  white-space: nowrap;
+}
+
+.last-seen {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
   color: var(--text-muted);
-  background: var(--surface-sunken);
-  border-radius: var(--radius-xs);
-  font-style: normal;
+  white-space: nowrap;
 }
 
-.seen-stale {
-  color: var(--warn);
+.last-seen.is-stale {
+  color: var(--warn-fg);
 }
 
-.data-table tr.is-removed > td {
-  opacity: 0.6;
+.clusters-list .is-removed,
+.clusters-list .is-removed :is(th, .name-link) {
+  color: var(--text-muted);
+  font-weight: var(--weight-regular);
 }
 
-/* On narrow screens the name must never collapse to its icon. Version
-   and last-seen go first, then location and node count, all of which the
-   detail drawer shows. */
-@media (max-width: 720px) {
-  .cluster-stats {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .cluster-stats > :last-child {
-    grid-column: 1 / -1;
-  }
-
-  .data-table .col-cluster {
-    min-width: 170px;
-  }
-
-  .data-table .col-version,
-  .data-table .col-seen {
-    display: none;
-  }
+.clusters-list .is-removed strong {
+  font-weight: var(--weight-regular);
 }
 
-@media (max-width: 480px) {
-  .data-table .col-location,
-  .data-table .col-nodes {
-    display: none;
-  }
+.cluster-list-row {
+  display: grid;
+  gap: 0 var(--space-3);
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.cluster-list-row > :nth-child(even) {
+  justify-self: end;
+}
+
+.cluster-list-name {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  min-width: 0;
+  font-size: var(--text-sm);
+}
+
+.cluster-trouble {
+  color: var(--tone-fg);
+  font-weight: var(--weight-semibold);
 }

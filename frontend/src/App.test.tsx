@@ -1,17 +1,8 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import App from './App'
+import { renderApp } from './test/render'
 import { buildApplication, mockAPI } from './test/mock-api'
-
-function renderApp(route = '/') {
-  return render(
-    <MemoryRouter initialEntries={[route]}>
-      <App />
-    </MemoryRouter>,
-  )
-}
 
 describe('App', () => {
   afterEach(() => {
@@ -33,15 +24,16 @@ describe('App', () => {
       await within(needsAttention).findByRole('link', { name: /payments-api/ }),
     ).toHaveAttribute('href', '/applications/onboarding-1')
     expect(within(needsAttention).queryByText('billing-api')).not.toBeInTheDocument()
-    const providers = screen.getByRole('region', { name: 'Clusters by provider' })
-    expect(within(providers).getByText('EKS')).toBeInTheDocument()
-    expect(within(providers).getByText('3')).toBeInTheDocument()
-    const runs = screen.getByRole('region', { name: 'Recent sync runs' })
-    expect(within(runs).getByText('AWS Platform')).toBeInTheDocument()
+    const fleet = screen.getByRole('region', { name: 'Fleet' })
+    expect(within(fleet).getByRole('link', { name: 'AWS Platform' })).toBeInTheDocument()
+    expect(within(fleet).getByRole('link', { name: 'prod-us-east, Active' })).toHaveAttribute(
+      'href',
+      '/clusters?cluster=cluster-1',
+    )
+    expect(screen.getByRole('region', { name: 'Discovery' })).toBeInTheDocument()
 
-    // The sidebar owns the sync heartbeat on every page.
-    const sidebar = screen.getByRole('complementary', { name: 'Sidebar' })
-    expect(await within(sidebar).findByText('Synced')).toBeInTheDocument()
+    // The top bar owns the sync readout on every page.
+    expect(await screen.findByRole('button', { name: /^Sync status: Synced/ })).toBeInTheDocument()
   })
 
   it('renders the cross-cloud cluster inventory', async () => {
@@ -50,27 +42,23 @@ describe('App', () => {
 
     expect(await screen.findByRole('heading', { name: 'Clusters', level: 1 })).toBeInTheDocument()
     expect(await screen.findByText('prod-us-east')).toBeInTheDocument()
-    expect(await screen.findByRole('button', { name: 'All, 6 clusters' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    )
-    expect(screen.getByRole('button', { name: 'EKS, 1 cluster' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'AKS, 3 clusters' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'GKE, 2 clusters' })).toBeInTheDocument()
-    expect(screen.getByLabelText('6 clusters across 3 sources')).toBeInTheDocument()
+    expect(await screen.findByRole('radio', { name: 'All, 6 clusters' })).toBeChecked()
+    expect(screen.getByRole('radio', { name: 'EKS, 1 cluster' })).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: 'AKS, 3 clusters' })).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: 'GKE, 2 clusters' })).toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: 'Source' })).not.toBeInTheDocument()
   })
 
-  it('shows discovered clusters as active in the inventory health column', async () => {
+  it('shows discovered clusters as active in the inventory status column', async () => {
     mockAPI({ clusterStatus: 'succeeded' })
     renderApp('/clusters')
 
-    const cluster = await screen.findByRole('button', { name: /^prod-us-east/ })
+    const cluster = await screen.findByRole('link', { name: 'prod-us-east' })
     const row = cluster.closest('tr')
 
     expect(row).not.toBeNull()
-    expect(within(row as HTMLElement).getByText('active')).toBeInTheDocument()
-    expect(within(row as HTMLElement).queryByText('succeeded')).not.toBeInTheDocument()
+    expect(within(row as HTMLElement).getByText('Active')).toBeInTheDocument()
+    expect(within(row as HTMLElement).queryByText(/succeeded/i)).not.toBeInTheDocument()
   })
 
   it('filters and searches within a selected cloud provider', async () => {
@@ -78,8 +66,8 @@ describe('App', () => {
     renderApp('/clusters')
     const user = userEvent.setup()
 
-    await user.click(await screen.findByRole('button', { name: 'AKS, 3 clusters' }))
-    const scopedSearch = screen.getByRole('searchbox', { name: 'Search within AKS' })
+    await user.click(await screen.findByRole('radio', { name: 'AKS, 3 clusters' }))
+    const scopedSearch = screen.getByRole('searchbox', { name: 'Search clusters' })
     await user.type(scopedSearch, 'payments')
 
     await waitFor(() => {
@@ -91,16 +79,36 @@ describe('App', () => {
     })
   })
 
+  it('searches inside the chosen provider, keeping both filters in one request', async () => {
+    const { fetchMock } = mockAPI()
+    renderApp('/clusters')
+    const user = userEvent.setup()
+    const aks = await screen.findByRole('radio', { name: 'AKS, 3 clusters' })
+    await user.click(aks)
+    await user.type(screen.getByRole('searchbox', { name: 'Search clusters' }), 'payments')
+
+    await waitFor(() => {
+      const latest = fetchMock.mock.calls
+        .map(([request]) => String(request))
+        .filter((url) => url.includes('/clusters?'))
+        .at(-1)!
+      const params = new URL(latest, 'http://localhost').searchParams
+      expect(params.get('provider')).toBe('azure')
+      expect(params.get('search')).toBe('payments')
+    })
+    expect(aks).toBeChecked()
+  })
+
   it('returns to the complete fleet through the All provider option', async () => {
     const { fetchMock } = mockAPI()
     renderApp('/clusters')
     const user = userEvent.setup()
-    const aks = await screen.findByRole('button', { name: 'AKS, 3 clusters' })
-    const all = screen.getByRole('button', { name: 'All, 6 clusters' })
+    const aks = await screen.findByRole('radio', { name: 'AKS, 3 clusters' })
+    const all = screen.getByRole('radio', { name: 'All, 6 clusters' })
 
     await user.click(aks)
-    expect(aks).toHaveAttribute('aria-pressed', 'true')
-    expect(all).toHaveAttribute('aria-pressed', 'false')
+    expect(aks).toBeChecked()
+    expect(all).not.toBeChecked()
     await user.click(all)
 
     await waitFor(() => {
@@ -109,32 +117,8 @@ describe('App', () => {
         .filter((url) => url.includes('/clusters?'))
       expect(clusterRequests.some((url) => !url.includes('provider='))).toBe(true)
     })
-    expect(aks).toHaveAttribute('aria-pressed', 'false')
-    expect(all).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByRole('heading', { name: /All providers/ })).toBeInTheDocument()
-  })
-
-  it('uses the global search across all providers', async () => {
-    const { fetchMock } = mockAPI()
-    renderApp('/clusters')
-    const user = userEvent.setup()
-
-    await user.click(await screen.findByRole('button', { name: 'EKS, 1 cluster' }))
-    await user.type(
-      screen.getByRole('searchbox', { name: 'Search all clusters across providers' }),
-      'production',
-    )
-
-    await waitFor(() => {
-      const clusterRequests = fetchMock.mock.calls
-        .map(([request]) => String(request))
-        .filter((url) => url.includes('/clusters?') && url.includes('search=production'))
-      expect(clusterRequests.some((url) => !url.includes('provider='))).toBe(true)
-    })
-    expect(screen.getByRole('button', { name: 'EKS, 1 cluster' })).toHaveAttribute(
-      'aria-pressed',
-      'false',
-    )
+    expect(aks).not.toBeChecked()
+    expect(all).toBeChecked()
   })
 
   it('queues a manual cloud source sync', async () => {
@@ -156,9 +140,7 @@ describe('App', () => {
     renderApp('/clusters')
     const user = userEvent.setup()
 
-    // Each row offers two ways in: the cluster name, and "Open details for …"
-    // in the actions cell. Anchoring the name picks out the former.
-    await user.click(await screen.findByRole('button', { name: /^prod-us-east/ }))
+    await user.click(await screen.findByRole('link', { name: 'prod-us-east' }))
 
     expect(await screen.findByRole('dialog', { name: 'prod-us-east' })).toHaveClass(
       'cluster-detail-modal',
@@ -174,6 +156,7 @@ describe('App', () => {
     expect(screen.queryByText(/Username/)).not.toBeInTheDocument()
     expect(screen.queryByText(/Password/)).not.toBeInTheDocument()
 
+    await user.click(await screen.findByRole('button', { name: 'Scale workers' }))
     const desiredInput = screen.getByRole('spinbutton', { name: 'Desired nodes' })
     await user.clear(desiredInput)
     await user.type(desiredInput, '5')
@@ -195,12 +178,29 @@ describe('App', () => {
     expect(await screen.findByText(/Scaling workers to 5 nodes/)).toBeInTheDocument()
   })
 
+  it('rejects a node count outside the pool bounds', async () => {
+    mockAPI({ poolMaxCount: 10 })
+    renderApp('/clusters')
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('link', { name: 'prod-us-east' }))
+    await user.click(await screen.findByRole('button', { name: 'Scale workers' }))
+    const desiredInput = await screen.findByRole('spinbutton', { name: 'Desired nodes' })
+    await user.clear(desiredInput)
+    await user.type(desiredInput, '50')
+    await user.click(screen.getByRole('button', { name: 'Review scale' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('between 1 and 10')
+    expect(screen.queryByRole('heading', { name: 'Scale workers?' })).not.toBeInTheDocument()
+  })
+
   it('scales a node pool that has no upper bound', async () => {
     mockAPI({ poolMaxCount: null })
     renderApp('/clusters')
     const user = userEvent.setup()
 
-    await user.click(await screen.findByRole('button', { name: /^prod-us-east/ }))
+    await user.click(await screen.findByRole('link', { name: 'prod-us-east' }))
+    await user.click(await screen.findByRole('button', { name: 'Scale workers' }))
     const desiredInput = await screen.findByRole('spinbutton', { name: 'Desired nodes' })
     await user.clear(desiredInput)
     await user.type(desiredInput, '50')
@@ -218,9 +218,10 @@ describe('App', () => {
     renderApp('/clusters')
     const user = userEvent.setup()
 
-    await user.click(await screen.findByRole('button', { name: /^prod-us-east/ }))
+    await user.click(await screen.findByRole('link', { name: 'prod-us-east' }))
     await screen.findByRole('dialog', { name: 'prod-us-east' })
 
+    await user.click(await screen.findByRole('button', { name: 'Scale workers' }))
     const desiredInput = await screen.findByRole('spinbutton', { name: 'Desired nodes' })
     await user.clear(desiredInput)
     await user.type(desiredInput, '5')
@@ -278,7 +279,7 @@ describe('App', () => {
     ).toBeInTheDocument()
   })
 
-  it('switches the theme and remembers the choice', async () => {
+  it('switches the theme from the theme menu and remembers the choice', async () => {
     // This environment provides no localStorage, which is also why the hook
     // guards every access to it.
     const store = new Map<string, string>()
@@ -291,15 +292,25 @@ describe('App', () => {
     renderApp()
     const user = userEvent.setup()
 
-    // With no stored choice and no matchMedia, the hook resolves to light —
+    // With no stored choice and no matchMedia, "system" resolves to light —
     // the same answer as a browser reporting no dark preference.
     expect(document.documentElement.dataset.theme).toBe('light')
 
-    await user.click(await screen.findByRole('button', { name: 'Switch to dark theme' }))
+    await user.click(await screen.findByRole('button', { name: 'Theme' }))
+    await user.click(await screen.findByRole('menuitemradio', { name: 'Dark' }))
 
     expect(document.documentElement.dataset.theme).toBe('dark')
     expect(store.get('kubeops-theme')).toBe('dark')
-    expect(screen.getByRole('button', { name: 'Switch to light theme' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Theme' }))
+    expect(await screen.findByRole('menuitemradio', { name: 'Dark' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    )
+    await user.click(screen.getByRole('menuitemradio', { name: 'System' }))
+
+    expect(store.get('kubeops-theme')).toBe('system')
+    expect(document.documentElement.dataset.theme).toBe('light')
 
     vi.unstubAllGlobals()
   })

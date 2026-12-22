@@ -1,174 +1,205 @@
-.source-list,
-.run-list {
-  list-style: none;
+.sources-region {
+  min-width: 0;
+  border-top: 1px solid var(--border);
 }
 
-.source-row {
-  display: grid;
-  gap: var(--space-2) var(--space-4);
-  grid-template-columns: 36px minmax(0, 1.6fr) 80px minmax(0, 1.2fr) auto;
-  align-items: center;
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--border);
-}
-
-.source-row:last-child {
-  border-bottom: 0;
+.sources-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-4);
 }
 
 .source-logo {
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  background: var(--surface-sunken);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
 }
 
-.source-logo svg {
-  width: 22px;
-  height: 22px;
-}
+/* Sources ---------------------------------------------------------------- */
 
 .source-identity {
   display: grid;
-  gap: 2px;
   min-width: 0;
 }
 
-.source-identity strong {
-  font-weight: 600;
+.source-name {
+  display: inline-flex;
+  gap: var(--space-2);
+  align-items: center;
+  min-width: 0;
+  font-size: var(--text-sm);
 }
 
-.source-meta {
-  overflow: hidden;
-  color: var(--text-muted);
-  font-size: var(--text-xs);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+/* Lines up under the name, past the mark. */
+.source-scope {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+  max-width: 320px;
+  padding-left: 20px;
+  color: var(--text-subtle);
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-regular);
+  line-height: var(--leading-2xs);
 }
 
+.source-scope .btn {
+  width: 24px;
+  min-height: 24px;
+}
+
+.source-scope .btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* Breaks between regions, never at the hyphens inside one. */
 .source-regions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-1);
-  margin-top: 2px;
-}
-
-.source-count {
-  display: grid;
-  line-height: 1.2;
-}
-
-.source-count strong {
-  font-family: var(--font-display);
-  font-size: var(--text-lg);
-  font-variant-numeric: tabular-nums;
-}
-
-.source-count span,
-.source-sync-detail {
-  color: var(--text-subtle);
-  font-size: var(--text-2xs);
-}
-
-.source-sync {
-  display: grid;
-  gap: var(--space-1);
-  justify-items: start;
-}
-
-.source-error {
-  grid-column: 2 / -1;
-  padding: var(--space-2) var(--space-3);
-  overflow-wrap: anywhere;
-  color: var(--err);
-  background: var(--err-soft);
-  border-radius: var(--radius-sm);
-  font-size: var(--text-xs);
-}
-
-.source-error summary {
-  cursor: pointer;
-  font-weight: 500;
-}
-
-.source-error summary::marker {
-  color: color-mix(in srgb, var(--err) 70%, transparent);
-}
-
-.source-error p {
-  margin-top: var(--space-2);
+  gap: 0 var(--space-1);
   color: var(--text-muted);
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  line-height: 1.55;
 }
 
-.run-list li {
-  display: flex;
-  gap: var(--space-3);
-  align-items: center;
-  min-height: 52px;
-  padding: var(--space-2) var(--space-4);
-  border-bottom: 1px solid var(--border);
-}
-
-.run-list li:last-child {
-  border-bottom: 0;
-}
-
-.run-copy {
-  display: grid;
-  flex: 1;
-  min-width: 0;
-  line-height: 1.35;
-}
-
-.run-copy strong {
-  font-weight: 500;
-}
-
-.run-copy small {
-  overflow: hidden;
-  color: var(--text-subtle);
-  font-size: var(--text-2xs);
-  text-overflow: ellipsis;
+.source-regions > span {
   white-space: nowrap;
 }
 
-.run-list time {
-  flex: 0 0 auto;
-  width: 72px;
-  color: var(--text-subtle);
-  font-size: var(--text-2xs);
+.source-last-sync {
+  display: grid;
+  justify-items: start;
+  white-space: nowrap;
+}
+
+.source-age {
+  color: var(--text-muted);
+}
+
+.source-age:is([data-tone='err'], [data-tone='warn']) {
+  color: var(--tone-fg);
+  font-weight: var(--weight-semibold);
+}
+
+.sources-table .is-selected,
+.sources-table .is-selected > :is(th, td) {
+  background: var(--surface-selected);
+}
+
+.sources-table .is-disabled,
+.sources-table .is-disabled .name-link {
+  color: var(--text-muted);
+  font-weight: var(--weight-regular);
+}
+
+/* Why a row failed, on a line of its own: one line and the way to the rest,
+   lined up with the text of the row it belongs to. */
+:is(.sources-table, .runs-table) .data-table tr:has(+ .expanded-row) > :is(th, td) {
+  border-bottom: 0;
+}
+
+:is(.sources-table, .runs-table) .data-table .expanded-row > td {
+  height: auto;
+  padding: 0 var(--inset) var(--space-2) calc(var(--inset) + 20px);
+  box-shadow: inset 2px 0 0 var(--err-solid);
+}
+
+:is(.sources-table, .runs-table) .error-text {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  align-items: baseline;
+  max-width: var(--measure-facts);
+}
+
+:is(.sources-table, .runs-table).row-list .error-text-message {
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+/* "17h ago" is one word to the eye. */
+.run-started {
+  white-space: nowrap;
+}
+
+.runs-table td > .status {
+  vertical-align: top;
+}
+
+/* On a phone the reason comes before the button that retries, though the table
+   draws it after the row. */
+.sources-table.row-list > li {
+  display: grid;
+  gap: var(--space-2);
+  padding-block: var(--space-3);
+}
+
+.source-block {
+  display: contents;
+}
+
+.source-block > .btn {
+  order: 2;
+  width: 100%;
+}
+
+.sources-table .row-list-expanded {
+  order: 1;
+}
+
+.source-block-head {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  justify-content: space-between;
+}
+
+.source-block .source-scope {
+  max-width: none;
+}
+
+/* A small laptop: tighter, so Sync now stays in view without scrolling. */
+@media (max-width: 1280px) {
+  :is(.sources-table, .runs-table) .data-table :is(th, td):not(:first-child, :last-child) {
+    padding-inline: var(--space-2);
+  }
+
+  .sources-table .data-table .source-scope {
+    max-width: 200px;
+  }
+
+  .sources-table .data-table .status-cell {
+    width: 6px;
+  }
+}
+
+/* Regions are in the source's configuration; the action has to stay in reach. */
+@media (max-width: 960px) {
+  .sources-table .source-regions-column {
+    display: none;
+  }
+}
+
+/* Runs ------------------------------------------------------------------- */
+
+.sync-runs {
+  scroll-margin-top: var(--header-height);
+}
+
+.run-source {
+  display: inline-flex;
+  gap: var(--space-2);
+  align-items: center;
+  min-width: 0;
+  max-width: 260px;
+}
+
+.run-block {
+  display: grid;
+  gap: var(--space-1) var(--space-3);
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.run-block > :nth-child(even) {
   text-align: right;
-}
-
-/* The dot already carries a run's status; on a phone the badge only squeezes
-   the source name and message. */
-@media (max-width: 560px) {
-  .run-list .status-badge {
-    display: none;
-  }
-}
-
-@media (max-width: 860px) {
-  .source-row {
-    grid-template-columns: 36px minmax(0, 1fr) auto;
-  }
-
-  .source-count {
-    display: none;
-  }
-
-  .source-sync {
-    grid-column: 2 / 3;
-  }
-
-  .source-row > .btn {
-    grid-row: 1;
-    grid-column: 3;
-  }
 }

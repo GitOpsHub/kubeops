@@ -46,17 +46,3 @@ export function buildResourceForest(nodes: ResourceNode[]): ResourceTreeNode[] {
   for (const root of roots) setDepth(root, 0)
   return roots
 }
-
-/**
- * Flattens the forest depth-first. This is the order resources are placed in
- * the DOM in both views, so an owner always precedes the objects it owns.
- */
-export function buildResourceTree(nodes: ResourceNode[]): ResourceTreeNode[] {
-  const flattened: ResourceTreeNode[] = []
-  const visit = (node: ResourceTreeNode) => {
-    flattened.push(node)
-    for (const child of node.children) visit(child)
-  }
-  for (const root of buildResourceForest(nodes)) visit(root)
-  return flattened
-}

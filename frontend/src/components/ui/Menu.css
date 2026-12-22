@@ -1,30 +1,44 @@
 .menu {
   z-index: var(--z-popover);
-  min-width: 160px;
+  min-width: 180px;
   padding: var(--space-1);
   background: var(--surface-raised);
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-lg);
-  animation: dialog-fade var(--duration-fast) var(--ease-out);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md);
+  animation: menu-in var(--dur-fast) var(--ease-out);
+}
+
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
 }
 
 .menu-item {
   display: flex;
   gap: var(--space-2);
   align-items: center;
-  min-height: 32px;
-  padding: 0 var(--space-3);
+  min-height: var(--control);
+  padding: 0 var(--space-2);
   color: var(--text);
   border-radius: var(--radius-sm);
-  font-size: var(--text-sm);
+  font-size: var(--text-xs);
   outline: none;
   cursor: pointer;
   user-select: none;
 }
 
+.menu-item svg {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  stroke-width: 1.75;
+}
+
 .menu-item[data-highlighted] {
-  background: var(--surface-hover);
+  background: var(--surface-selected);
 }
 
 .menu-item[data-disabled] {
@@ -33,9 +47,36 @@
 }
 
 .menu-item--danger {
-  color: var(--err);
+  color: var(--err-fg);
 }
 
 .menu-item--danger[data-highlighted] {
   background: var(--err-soft);
+}
+
+.menu-item-icon {
+  display: inline-flex;
+  color: var(--text-muted);
+}
+
+.menu-item-label {
+  flex: 1;
+}
+
+.menu-item-indicator {
+  display: inline-flex;
+  color: var(--text);
+}
+
+.menu-label {
+  padding: var(--space-2) var(--space-2) var(--space-1);
+  color: var(--text-subtle);
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-medium);
+}
+
+.menu-separator {
+  height: 1px;
+  margin: var(--space-1) calc(var(--space-1) * -1);
+  background: var(--border);
 }

@@ -1,0 +1,575 @@
+/*
+ * The in-app Argo CD console: sync dialog, sync tab, events, and values
+ * history. Regions are Sections and rows on the page's sheet; status colour
+ * comes only through Status, StatusMark, and `data-tone`.
+ */
+
+/* Sync dialog ----------------------------------------------------------- */
+
+.sync-fieldset {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.sync-fieldset-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 0;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+
+/* A legend is laid out outside the grid, so the grid's gap misses it. */
+legend.sync-fieldset-head {
+  margin-bottom: var(--space-3);
+}
+
+.sync-fieldset-head .link-button {
+  font-size: var(--text-xs);
+}
+
+.sync-targets {
+  border-top: 1px solid var(--border-subtle);
+  list-style: none;
+}
+
+.sync-target {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.sync-target .check {
+  flex: 1 1 200px;
+}
+
+.sync-target .check-label {
+  overflow-wrap: anywhere;
+}
+
+.sync-summary {
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+
+/* Sync tab --------------------------------------------------------------- */
+
+.op-panel > .banner {
+  margin: var(--space-4) var(--inset);
+}
+
+.op-summary {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--inset) var(--space-4);
+}
+
+.op-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  align-items: center;
+  min-height: var(--control);
+}
+
+.op-actions {
+  display: flex;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
+.op-failure {
+  display: grid;
+  gap: var(--space-1);
+  max-width: var(--measure);
+  overflow-wrap: anywhere;
+}
+
+.op-progress {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.op-progress > p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+}
+
+.op-progress strong {
+  font-weight: var(--weight-semibold);
+}
+
+.op-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-5);
+  font-size: var(--text-xs);
+}
+
+.op-facts > div {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+}
+
+.op-facts dt {
+  color: var(--text-subtle);
+}
+
+.elapsed {
+  font-variant-numeric: tabular-nums;
+}
+
+.op-fold {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 var(--inset);
+  background: none;
+  border: 0;
+  border-top: 1px solid var(--border);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  text-align: left;
+}
+
+.op-fold:hover {
+  background: var(--surface-hover);
+}
+
+.op-fold:focus-visible {
+  outline-offset: -2px;
+}
+
+.op-fold svg,
+.event-toggle svg {
+  width: 14px;
+  height: 14px;
+  color: var(--text-muted);
+}
+
+.op-fold[aria-expanded='true'] svg,
+.event-toggle[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+
+.op-none {
+  padding: var(--space-4) var(--inset);
+  color: var(--text-muted);
+  border-top: 1px solid var(--border);
+}
+
+/* Generated names break at hyphens, which made "db-migrate" read as two words. */
+.op-name {
+  white-space: nowrap;
+}
+
+.op-message {
+  display: block;
+  max-width: 72ch;
+  overflow-wrap: anywhere;
+}
+
+.op-mobile {
+  display: grid;
+  gap: var(--space-1) var(--space-2);
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+}
+
+.op-mobile .op-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.op-mobile .op-message {
+  grid-column: 1 / -1;
+  color: var(--text-muted);
+}
+
+.op-conditions ul,
+.op-images ul {
+  display: grid;
+  gap: var(--space-2);
+  list-style: none;
+}
+
+.op-conditions li {
+  display: grid;
+  gap: var(--space-2);
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  font-size: var(--text-xs);
+}
+
+.op-conditions .status-mark {
+  margin-top: 4px;
+}
+
+.op-conditions p {
+  max-width: var(--measure);
+  overflow-wrap: anywhere;
+}
+
+.op-images li {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+
+/* Phases: a thin line cut into five, filled as far as the sync has got. */
+.phase-stepper {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 2px;
+  list-style: none;
+}
+
+.phase-step {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 6px;
+  align-content: start;
+  min-width: 0;
+  padding-top: 6px;
+  color: var(--text-subtle);
+  border-top: 3px solid var(--border);
+  font-size: var(--text-2xs);
+  transition: border-color var(--dur-base) var(--ease-out);
+}
+
+.phase-step[data-state='complete'] {
+  color: var(--text-muted);
+  border-color: var(--text-muted);
+}
+
+.phase-step[data-state='current'] {
+  color: var(--text);
+  border-color: var(--info-solid);
+}
+
+.phase-step[data-state='current'] .phase-label {
+  font-weight: var(--weight-semibold);
+}
+
+.phase-step[data-state='failed'] {
+  border-color: var(--err-solid);
+}
+
+/* Events ----------------------------------------------------------------- */
+
+.events-scope {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-2) var(--inset);
+  background: var(--surface-selected);
+}
+
+.events-feed > .toolbar {
+  border-top: 0;
+}
+
+.events-feed > .banner {
+  margin: 0 var(--inset) var(--space-3);
+}
+
+.events-feed .switch {
+  align-items: center;
+  font-size: var(--text-xs);
+}
+
+.event-group {
+  border-top: 1px solid var(--border);
+}
+
+.event-group-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  align-items: center;
+  min-height: 40px;
+  padding: 0 var(--inset);
+}
+
+.event-group-head h2 {
+  min-width: 0;
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+
+.event-group-kind {
+  color: var(--text-muted);
+  font-weight: var(--weight-regular);
+}
+
+.event-warnings {
+  color: var(--warn-fg);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+}
+
+.event-toggle {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  min-height: 32px;
+  margin-left: auto;
+  padding: 0;
+  color: var(--text-muted);
+  background: none;
+  border: 0;
+  font-size: var(--text-xs);
+}
+
+.event-toggle:hover {
+  color: var(--text);
+}
+
+.event-list {
+  list-style: none;
+}
+
+.event-row {
+  display: grid;
+  gap: 2px var(--space-3);
+  grid-template-columns: auto 190px minmax(0, 1fr) auto;
+  align-items: baseline;
+  padding: var(--space-2) var(--inset);
+  border-top: 1px solid var(--border-subtle);
+  font-size: var(--text-xs);
+}
+
+.event-row > .status-mark {
+  align-self: center;
+}
+
+.event-reason {
+  font-weight: var(--weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.event-row[data-tone='idle'] .event-reason {
+  font-weight: var(--weight-medium);
+}
+
+.event-message {
+  max-width: 90ch;
+  overflow-wrap: anywhere;
+}
+
+.event-row[data-tone='idle'] .event-message {
+  color: var(--text-muted);
+}
+
+.event-meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  justify-content: flex-end;
+  color: var(--text-muted);
+}
+
+/* Values history -------------------------------------------------------- */
+
+.revisions {
+  border-top: 0;
+}
+
+.revisions .banner {
+  margin: 0 var(--inset) var(--space-3);
+}
+
+.revisions-note {
+  max-width: var(--measure);
+  padding: 0 var(--inset) var(--space-3);
+  color: var(--text-muted);
+}
+
+.revision-list {
+  list-style: none;
+}
+
+.revision {
+  display: grid;
+  gap: var(--space-2) var(--space-5);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 260px) 190px;
+  align-items: center;
+  min-height: var(--row-tall);
+  padding: var(--space-2) var(--inset);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.revision-copy {
+  display: grid;
+  min-width: 0;
+}
+
+.revision-message {
+  font-weight: var(--weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.revision-meta,
+.revision-state {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.revision-state strong {
+  color: var(--text);
+  font-weight: var(--weight-semibold);
+}
+
+.revision-actions {
+  display: flex;
+  gap: var(--space-2);
+  justify-content: flex-end;
+}
+
+.revision-diff {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.rollback-consequences {
+  display: grid;
+  gap: var(--space-2);
+  padding-left: var(--space-4);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+/* Values diff ------------------------------------------------------------ */
+
+.values-diff {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.values-diff .diff-view {
+  max-height: 360px;
+}
+
+.values-diff-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-4);
+  align-items: baseline;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+@media (max-width: 960px) {
+  .event-row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+
+  .event-message {
+    grid-column: 2 / -1;
+    grid-row: 2;
+  }
+
+  .revision {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .revision-state {
+    grid-row: 2;
+    grid-column: 1;
+  }
+
+  .revision-actions {
+    grid-row: 1 / span 2;
+    grid-column: 2;
+  }
+}
+
+@media (max-width: 640px) {
+  .op-actions {
+    flex: 1 0 100%;
+  }
+
+  .op-actions > .btn {
+    flex: 1;
+  }
+
+  /* The current phase is already in words above the line. */
+  .phase-step:not([data-state='current']) .phase-label,
+  .phase-detail {
+    display: none;
+  }
+
+  .phase-label {
+    white-space: nowrap;
+  }
+
+  .event-group-head {
+    padding-block: var(--space-1);
+  }
+
+  .event-group-head h2 {
+    flex: 1 1 50%;
+  }
+
+  .event-toggle {
+    min-height: 44px;
+  }
+
+  .event-row {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .event-message {
+    grid-row: auto;
+  }
+
+  .event-meta {
+    grid-column: 2;
+    justify-content: flex-start;
+  }
+
+  .revision {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .revision-state,
+  .revision-actions {
+    grid-row: auto;
+    grid-column: 1;
+    justify-content: flex-start;
+  }
+
+  .revision-state:empty {
+    display: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .phase-step {
+    border-color: GrayText;
+  }
+
+  .phase-step[data-state='current'] {
+    border-color: Highlight;
+  }
+}

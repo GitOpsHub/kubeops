@@ -1,0 +1,307 @@
+/* Shared chart chrome: hairline grid, muted axis text, legends in text ink.
+   Marks carry the series colour; text never does. */
+
+.chart-grid {
+  stroke: var(--chart-grid);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+
+.chart-axis-label {
+  fill: var(--chart-axis);
+  font-size: var(--text-2xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-crosshair {
+  stroke: var(--border-strong);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+
+/* Legend ------------------------------------------------------------- */
+
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  list-style: none;
+}
+
+.chart-legend--compact {
+  gap: var(--space-1) var(--space-3);
+  margin-bottom: var(--space-2);
+}
+
+.chart-legend-item,
+.chart-legend-none {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  min-height: 24px;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  text-decoration: none;
+}
+
+a.chart-legend-item:hover .chart-legend-label {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.chart-legend-label {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chart-legend-value {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--weight-semibold);
+  text-align: end;
+}
+
+.chart-legend-icon {
+  display: inline-flex;
+}
+
+.chart-legend-icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.chart-swatch {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+.chart-key {
+  flex: none;
+  width: 12px;
+  height: 2px;
+  border-radius: 1px;
+}
+
+/* Tooltip ------------------------------------------------------------ */
+
+.chart-tooltip {
+  position: absolute;
+  top: 0;
+  z-index: 2;
+  display: grid;
+  gap: 2px;
+  min-width: 120px;
+  padding: var(--space-2) var(--space-3);
+  color: var(--text);
+  font-size: var(--text-2xs);
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-md);
+  /* The pointer must pass through, or leaving the plot for the tooltip
+     would hide the tooltip. */
+  pointer-events: none;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.chart-tooltip--above {
+  top: auto;
+  bottom: calc(100% + var(--space-2));
+}
+
+.chart-tooltip-title {
+  margin-bottom: 2px;
+  color: var(--text-muted);
+  font-weight: var(--weight-medium);
+}
+
+.chart-tooltip-row {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  color: var(--text-muted);
+}
+
+.chart-tooltip strong {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--weight-semibold);
+}
+
+/* Stacked bar -------------------------------------------------------- */
+
+.stacked-bar {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.stacked-bar-plot {
+  position: relative;
+}
+
+.stacked-bar-track {
+  display: flex;
+  gap: 2px;
+  height: 8px;
+  overflow: hidden;
+  background: var(--surface-sunken);
+}
+
+.stacked-bar--sm .stacked-bar-track {
+  height: 6px;
+}
+
+/* Only a non-empty stack drops the track; the gaps then show the surface. */
+.stacked-bar-track:has(.stacked-bar-segment) {
+  background: transparent;
+}
+
+.stacked-bar-segment {
+  flex-basis: 0;
+  min-width: 2px;
+}
+
+.stacked-bar-track:has(.is-active) .stacked-bar-segment:not(.is-active) {
+  opacity: 0.45;
+}
+
+/* Time series -------------------------------------------------------- */
+
+.time-series {
+  min-width: 0;
+}
+
+.time-series-frame {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+
+.time-series-svg {
+  display: block;
+  /* The width attribute is only the drawing size; CSS keeps it from ever
+     widening the frame it is measured from. */
+  width: 100%;
+  overflow: visible;
+}
+
+.time-series-bars:has(.is-active) .time-series-bar:not(.is-active) {
+  opacity: 0.55;
+}
+
+.time-series-line {
+  fill: none;
+  stroke: var(--series);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Round caps grow each dash by the stroke width, so the gap is set wider. */
+.time-series-line.is-dashed {
+  stroke-dasharray: 4 6;
+}
+
+.time-series-area {
+  fill: var(--series);
+  opacity: 0.1;
+}
+
+.time-series-dot {
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+
+.time-series-hits rect {
+  fill: transparent;
+  outline: none;
+}
+
+.time-series-hits rect:focus-visible {
+  stroke: var(--focus-ring-color);
+  stroke-width: 2;
+}
+
+.time-series-empty {
+  display: grid;
+  place-content: center;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  background: var(--surface-sunken);
+}
+
+/* Run bars ----------------------------------------------------------- */
+
+.run-bars {
+  min-width: 0;
+}
+
+.run-bars-plot {
+  position: relative;
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 4px;
+  align-items: end;
+  border-bottom: 1px solid var(--border-strong);
+}
+
+.run-bars-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  height: 100%;
+}
+
+.run-bars-day.is-active {
+  background: var(--surface-hover);
+}
+
+.run-bars-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  max-width: 28px;
+}
+
+.run-bars-failed {
+  background: var(--err-solid);
+}
+
+.run-bars-succeeded {
+  background: var(--chart-1);
+}
+
+.run-bars-count {
+  color: var(--err-fg);
+  font-size: var(--text-2xs);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-2xs);
+}
+
+.run-bars-axis {
+  display: flex;
+  justify-content: space-between;
+  padding-top: var(--space-1);
+  color: var(--chart-axis);
+  font-size: var(--text-2xs);
+  line-height: var(--leading-2xs);
+}
+
+@media (forced-colors: active) {
+  .chart-swatch,
+  .chart-key,
+  .stacked-bar-segment,
+  .run-bars-bar > * {
+    forced-color-adjust: none;
+  }
+}

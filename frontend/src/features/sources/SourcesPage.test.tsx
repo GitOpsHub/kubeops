@@ -1,16 +1,16 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import App from '../../App'
+import { renderApp } from '../../test/render'
 import { buildSource, buildSyncRun, mockAPI } from '../../test/mock-api'
 
 function renderSources() {
-  return render(
-    <MemoryRouter initialEntries={['/sources']}>
-      <App />
-    </MemoryRouter>,
-  )
+  return renderApp('/sources')
+}
+
+async function findSource(name: RegExp) {
+  const table = await screen.findByRole('table', { name: 'Cloud sources' })
+  return within(table).getByRole('row', { name })
 }
 
 afterEach(() => {
@@ -26,6 +26,7 @@ describe('cloud sources page', () => {
           id: 'gcp-platform',
           provider: 'gcp',
           name: 'Google Cloud Platform',
+          regions: ['-'],
           lastSyncStatus: 'failed',
           lastSyncError: 'permission denied on project',
         }),
@@ -35,22 +36,26 @@ describe('cloud sources page', () => {
     })
     renderSources()
 
-    const aws = await screen.findByRole('listitem', { name: 'AWS Platform' })
-    expect(within(aws).getByText('succeeded')).toBeInTheDocument()
-    expect(within(aws).getByText(/Synced .* · 4 clusters found/)).toBeInTheDocument()
+    const aws = await findSource(/AWS Platform/)
+    expect(within(aws).getByRole('img', { name: 'Synced' })).toBeInTheDocument()
+    expect(within(aws).getByText(/^Synced /)).toBeInTheDocument()
 
-    const gcp = screen.getByRole('listitem', { name: 'Google Cloud Platform' })
-    expect(within(gcp).getByText('failed')).toBeInTheDocument()
-    expect(within(gcp).getByText('permission denied on project')).toBeInTheDocument()
+    const gcp = await findSource(/Google Cloud Platform/)
+    expect(within(gcp).getByRole('img', { name: 'Last sync failed' })).toBeInTheDocument()
+    expect(within(gcp).getByText('All regions')).toBeInTheDocument()
+    expect(gcp.nextElementSibling).toHaveTextContent('permission denied on project')
+    // The one to look at comes first.
+    expect(gcp.compareDocumentPosition(aws)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
 
     // A disabled source cannot be synced.
-    const azure = screen.getByRole('listitem', { name: 'Azure Lab' })
-    expect(within(azure).getByRole('button', { name: 'Sync now' })).toBeDisabled()
+    const azure = await findSource(/Azure Lab/)
+    expect(within(azure).getByText('Disabled')).toBeInTheDocument()
+    expect(within(azure).queryByRole('button', { name: 'Sync now' })).not.toBeInTheDocument()
   })
 
-  it('collapses a long provider error to its first clause', async () => {
+  it('leads with the reason in a long provider error and keeps the rest a press away', async () => {
     const detail =
-      'list EKS clusters in us-east-1: operation error EKS: ListClusters, StatusCode: 403'
+      'operation error STS: AssumeRole, StatusCode: 403, AccessDenied: not authorized to assume the role'
     mockAPI({
       sources: [buildSource({ lastSyncStatus: 'failed', lastSyncError: detail })],
       syncRuns: [],
@@ -58,36 +63,49 @@ describe('cloud sources page', () => {
     const user = userEvent.setup()
     renderSources()
 
-    const aws = await screen.findByRole('listitem', { name: 'AWS Platform' })
-    const summary = within(aws).getByText('list EKS clusters in us-east-1')
+    const aws = await findSource(/AWS Platform/)
     expect(within(aws).getByText(/^Failed /)).toBeInTheDocument()
-    expect(within(aws).getByText(detail)).not.toBeVisible()
-    await user.click(summary)
-    expect(within(aws).getByText(detail)).toBeVisible()
+    const reason = aws.nextElementSibling as HTMLElement
+    expect(
+      within(reason).getByText('AccessDenied: not authorized to assume the role'),
+    ).toBeInTheDocument()
+    await user.click(within(reason).getByRole('button', { name: 'Show full message' }))
+    expect(within(reason).getByText(detail)).toBeInTheDocument()
+  })
+
+  it('does not blame a source that has recovered for its last failed run', async () => {
+    mockAPI({ syncRuns: [buildSyncRun({ status: 'failed', error: 'deadline exceeded' })] })
+    renderSources()
+
+    const sources = await screen.findByRole('table', { name: 'Cloud sources' })
+    expect(within(sources).queryByText('deadline exceeded')).not.toBeInTheDocument()
+    const runs = screen.getByRole('table', { name: 'Sync runs' })
+    expect(within(runs).getByText('deadline exceeded')).toBeInTheDocument()
   })
 
   it('syncs stale sources automatically and states the cadence', async () => {
     const { state } = mockAPI()
     renderSources()
 
-    await screen.findByRole('listitem', { name: 'AWS Platform' })
+    await findSource(/AWS Platform/)
     await waitFor(() => expect(state.autoSyncCalls).toBe(1))
     expect(screen.getByText(/syncs automatically every 5 min/)).toBeInTheDocument()
   })
 
-  it('queues a sync and refreshes the run list and the sidebar', async () => {
+  it('queues a sync and refreshes the run list and the header readout', async () => {
     const { state } = mockAPI()
     const user = userEvent.setup()
     renderSources()
 
-    const aws = await screen.findByRole('listitem', { name: 'AWS Platform' })
+    const aws = await findSource(/AWS Platform/)
     await user.click(within(aws).getByRole('button', { name: 'Sync now' }))
 
     await waitFor(() => expect(state.syncedSources).toEqual(['aws-platform']))
-    const runs = screen.getByRole('region', { name: 'Recent sync runs' })
-    expect(await within(runs).findByText('queued')).toBeInTheDocument()
-    const sidebar = screen.getByRole('complementary', { name: 'Sidebar' })
-    expect(await within(sidebar).findByText('Sync queued')).toBeInTheDocument()
+    const runs = screen.getByRole('region', { name: 'Sync runs' })
+    expect(await within(runs).findByText('Queued')).toBeInTheDocument()
+    expect(
+      await screen.findByRole('button', { name: 'Sync status: Syncing AWS Platform' }),
+    ).toBeInTheDocument()
   })
 
   it('reports a sync that could not be started', async () => {
@@ -95,7 +113,7 @@ describe('cloud sources page', () => {
     const user = userEvent.setup()
     renderSources()
 
-    const aws = await screen.findByRole('listitem', { name: 'AWS Platform' })
+    const aws = await findSource(/AWS Platform/)
     await user.click(within(aws).getByRole('button', { name: 'Sync now' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('a sync is already running')
@@ -106,5 +124,17 @@ describe('cloud sources page', () => {
     renderSources()
 
     expect(await screen.findByText('No cloud sources configured')).toBeInTheDocument()
+  })
+
+  it('shows one error, and no counts, when nothing could be loaded', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+      Response.json({ error: 'database is unavailable' }, { status: 503 }),
+    )
+    renderSources()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Sources could not be loaded')
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+    expect(screen.getByRole('heading', { name: 'Cloud sources', level: 1 })).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Sync runs' })).not.toBeInTheDocument()
   })
 })

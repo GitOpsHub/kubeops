@@ -44,6 +44,10 @@ type fakeRepository struct {
 	lookedUpNamespace string
 	// createErr overrides the result of CreateApplicationOnboarding.
 	createErr error
+	// valuesErr and restartErr fail UpdateApplicationOnboardingValues and
+	// RestartApplicationDeploymentAttempts, the steps after a values commit.
+	valuesErr  error
+	restartErr error
 	// kubespinArgo maps cluster name to the Argo CD details GetKubespinArgoDetails
 	// returns; a cluster name absent here returns pgx.ErrNoRows, as it does when
 	// kubespin has no ready entry for that cluster.
@@ -156,6 +160,9 @@ func (f *fakeRepository) UpdateApplicationOnboardingValues(
 ) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.valuesErr != nil {
+		return f.valuesErr
+	}
 	f.valuesDigest = valuesDigest
 	f.valuesCommitSHA = valuesCommitSHA
 	f.record.ValuesDigest = valuesDigest
@@ -194,6 +201,9 @@ func (f *fakeRepository) RestartApplicationDeploymentAttempts(
 ) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.restartErr != nil {
+		return f.restartErr
+	}
 	f.restarted = append(f.restarted, onboardingID)
 	for index := range f.active {
 		f.active[index].AttemptStartedAt = time.Now()
@@ -1164,6 +1174,42 @@ func TestCreateApplicationOnboardingValidation(t *testing.T) {
 		if err := service.validateInput(input); err == nil {
 			t.Fatalf("expected validation failure for %#v", input)
 		}
+	}
+}
+
+func TestCreateApplicationOnboardingYAMLStructure(t *testing.T) {
+	service := &Service{config: config.OnboardingConfig{
+		HelmRepoURL: "repo", HelmChart: "chart", HelmRevision: "1",
+		HelmDefaultsYAML: "{}\n",
+	}, github: &fakeValuesRepositoryManager{}}
+	for _, test := range []struct {
+		name, values, region string
+		want                 string
+	}{
+		{name: "plain aliases", values: "a: &a {b: 1}\nc: *a\nd:\n  <<: *a\n", region: "a: &a 1\nb: *a\n"},
+		{name: "cyclic sequence", values: "secret: &a [*a]\n", want: "valuesYaml must not be nested"},
+		{name: "cyclic mapping", values: "a: &a\n  b: *a\n", want: "valuesYaml must not be nested"},
+		{name: "deep nesting", values: "a: " + strings.Repeat("[", 500) + strings.Repeat("]", 500),
+			want: "valuesYaml must not be nested"},
+		{name: "cyclic region values", values: "a: 1\n", region: "a: &a [*a]\n",
+			want: "us-east-1 values must not be nested"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			err := service.validateInput(CreateInput{
+				Name: "app", Namespace: "apps", ClusterIDs: []string{"one"}, ValuesYAML: test.values,
+				RegionValues: map[string]string{"us-east-1": test.region},
+			})
+			if test.want == "" {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				return
+			}
+			var validationError ValidationError
+			if !errors.As(err, &validationError) || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("got %v, want %q", err, test.want)
+			}
+		})
 	}
 }
 

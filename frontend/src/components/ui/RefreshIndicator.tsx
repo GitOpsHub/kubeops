@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { relativeTime } from '../../lib/format'
+import { clockTime } from '../../lib/format'
+import { StatusMark } from './StatusMark'
 import './RefreshIndicator.css'
 
 type Props = {
@@ -12,9 +12,8 @@ type Props = {
 }
 
 /**
- * The quiet "this data is live" readout: when it last arrived, and a small
- * spinner while a background refresh is running. It replaces the loaders that
- * used to swap the whole page out on every poll.
+ * When what is on screen arrived. A clock time rather than an age, so it never
+ * ticks, and no mark unless a refresh failed: a dot here would read as health.
  */
 export function RefreshIndicator({
   lastUpdated,
@@ -22,28 +21,18 @@ export function RefreshIndicator({
   failed = false,
   idleLabel = 'Loading…',
 }: Props) {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 15_000)
-    return () => window.clearInterval(timer)
-  }, [])
-
+  // A retry keeps saying "failed" until it succeeds, unless nothing has loaded.
+  const broken = failed && (lastUpdated !== null || !refreshing)
+  const time = lastUpdated === null ? '' : clockTime(lastUpdated)
   return (
-    <span className="refresh-indicator">
-      {refreshing ? (
-        <span className="spinner refresh-indicator-spinner" aria-hidden="true" />
-      ) : (
-        <span
-          className={
-            failed ? 'refresh-indicator-dot refresh-indicator-dot--failed' : 'refresh-indicator-dot'
-          }
-          aria-hidden="true"
-        />
-      )}
-      {failed && !refreshing && !lastUpdated
-        ? 'Not loaded'
-        : lastUpdated
-          ? `Updated ${relativeTime(new Date(Math.min(lastUpdated, now)).toISOString(), now)}`
+    <span className={broken ? 'refresh-indicator is-failed' : 'refresh-indicator'}>
+      {broken && <StatusMark tone="err" size={10} />}
+      {broken
+        ? time
+          ? `Refresh failed, showing ${time}`
+          : 'Not loaded'
+        : time
+          ? `Updated ${time}`
           : idleLabel}
     </span>
   )

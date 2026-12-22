@@ -1,0 +1,44 @@
+.filter-button {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  min-height: var(--control);
+  max-width: 260px;
+  padding: 0 var(--space-2) 0 10px;
+  color: var(--text-muted);
+  background: var(--surface);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-xs);
+}
+
+.filter-button:hover,
+.filter-button[data-state='open'] {
+  background: var(--surface-hover);
+}
+
+.filter-button-value {
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.filter-button svg {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+}
+
+.filter-button.is-active {
+  background: var(--surface-selected);
+}
+
+.filter-button.is-active .filter-button-value {
+  font-weight: var(--weight-semibold);
+}
+
+.filter-menu {
+  max-height: min(420px, var(--radix-dropdown-menu-content-available-height));
+  overflow-y: auto;
+}

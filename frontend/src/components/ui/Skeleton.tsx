@@ -41,13 +41,3 @@ export function SkeletonRows({ rows = 6, columns = 5 }: { rows?: number; columns
     </div>
   )
 }
-
-export function SkeletonCards({ count = 6, height = 168 }: { count?: number; height?: number }) {
-  return (
-    <div className="skeleton-cards" aria-hidden="true">
-      {Array.from({ length: count }, (_, index) => (
-        <Skeleton key={index} height={height} radius="var(--radius-lg)" />
-      ))}
-    </div>
-  )
-}

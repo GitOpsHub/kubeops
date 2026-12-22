@@ -1,365 +1,345 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import type { ResourceNode } from '../../api/onboarding'
+import { Button } from '../../components/ui/Button'
+import { EmptyState } from '../../components/ui/EmptyState'
+import { StatusMark } from '../../components/ui/StatusMark'
+import { age, middleTruncate, plural } from '../../lib/format'
 import {
   cardHeight,
   cardWidth,
   edgePath,
+  emptyResourceFilters,
+  filterResources,
   layoutResourceGraph,
-  resourceCategory,
+  matchesResourceSearch,
+  ownerFirstOrder,
+  type PositionedNode,
+  type ResourceFilters,
 } from '../../lib/resource-graph'
-import { age } from '../../lib/format'
-import { healthTone } from '../../lib/status'
-import { KubernetesResourceIcon } from '../../components/KubernetesResourceIcon'
-import { Menu, MenuItem } from '../../components/ui/Menu'
+import { statusMeta, statusWord } from '../../lib/status'
+import { AlsoManaged } from './AlsoManaged'
+import { groupResources, isGroupUid, splitConnected, troublePath } from './group-resources'
+import { ResourceMenu, type ResourceActions } from './ResourceMenu'
+import { ResourceToolbar } from './ResourceToolbar'
+import { isDrifted, isUnhealthy, troubleReason } from './resource-trouble'
+import { useHealthFlash } from './useHealthFlash'
+import { canvasMaxHeight, maxZoom, minZoom, usePanZoom, zoomStep } from './usePanZoom'
 import './resource-graph.css'
-
-const zoomStep = 0.1
-const minZoom = 0.4
-const maxZoom = 1.6
-/* Opening a graph stops shrinking where card text stops being readable and
-   scrolls instead. The Fit button still goes all the way to `minZoom`. */
-const minAutoZoom = 0.7
-/* The canvas's height cap. Fitting measures against this constant, never the
-   rendered height: that height follows the zoom, so each resize would fit the
-   graph to an already shrunken box until it hit the minimum. */
-const canvasMaxHeight = 720
-/** Matches the `.graph-scroll` padding, so "fit" leaves the same gutter. */
-const canvasPadding = 24
-const canvasBottomPadding = 56
 
 type Props = {
   nodes: ResourceNode[]
+  filters: ResourceFilters
+  onFilters: (filters: ResourceFilters) => void
   selectedUid?: string
-  onSelect: (node: ResourceNode) => void
-  onDelete: (node: ResourceNode) => void
-  onLogs: (node: ResourceNode) => void
+  actions: ResourceActions
   label: string
+  /** A sync is running: edges carry a flowing dash until it finishes. */
+  operationRunning?: boolean
+  /** Controls shared with the list, at the toolbar's right end. */
+  end?: ReactNode
 }
 
-function clamp(value: number) {
-  return Math.min(maxZoom, Math.max(minZoom, value))
-}
+/* What fits beside the mark at the card's fixed width; the CSS ellipsis stays
+   as a backstop. */
+const cardNameChars = 22
 
-function CloudLoadBalancerMark() {
+function CardContent({ node }: { node: PositionedNode }) {
+  const health = node.healthStatus && node.healthStatus !== 'Unknown' ? node.healthStatus : ''
+  const meta = statusMeta('health', health)
+  const drifted = !node.virtual && isDrifted(node)
+  const trouble = node.virtual ? '' : troubleReason(node)
+  // What is wrong comes first, in Argo CD's words or else the health's own;
+  // the drift follows where it fits. The tooltip has all of it.
+  const cause = trouble.split(', ')[0]
+  const ports = node.info?.find((item) => item.name === 'Ports')?.value
+  const group = isGroupUid(node.uid)
   return (
-    <svg className="graph-cloud-logo" viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M7.5 17.5h9.25a4.25 4.25 0 0 0 .5-8.47A6 6 0 0 0 6 7.25a5.25 5.25 0 0 0 1.5 10.25Z" />
-      <path d="M8.5 13h7M10 10.75 7.75 13 10 15.25M14 10.75 16.25 13 14 15.25" />
-    </svg>
-  )
-}
-
-/** Argo CD marks sync state with a circular-arrow glyph beside the health dot. */
-function SyncMark({ status }: { status: string }) {
-  const normalized = status.toLowerCase().replace(/\s+/g, '')
-  return (
-    <span
-      className={`graph-sync-mark graph-sync-mark--${normalized}`}
-      title={`Sync: ${status}`}
-      aria-label={`Sync ${status}`}
-      role="img"
-    >
-      <svg viewBox="0 0 16 16" aria-hidden="true">
-        <path d="M13 8a5 5 0 1 1-1.6-3.7M13 2v3h-3" />
-      </svg>
-    </span>
+    <>
+      <span className="graph-card-mark">
+        {health && !group && (
+          <StatusMark
+            tone={meta.tone}
+            inFlight={meta.inFlight}
+            label={`Health: ${statusWord('health', health)}`}
+          />
+        )}
+        {group && health && <StatusMark tone={meta.tone} />}
+      </span>
+      <span className="graph-card-copy">
+        <span className="graph-card-kind">
+          {node.kind}
+          {(cause || drifted) && (
+            <span
+              className="graph-card-notes"
+              title={[trouble, drifted ? 'out of sync' : ''].filter(Boolean).join(', ')}
+            >
+              {cause && <strong data-tone={isUnhealthy(node) ? 'err' : 'info'}>{cause}</strong>}
+              {drifted && <strong data-tone="warn">Out of sync</strong>}
+            </span>
+          )}
+          {!cause && !drifted && !group && (
+            <span className="graph-card-age">
+              {node.virtual ? ports || 'External' : age(node.createdAt)}
+            </span>
+          )}
+        </span>
+        <span className="graph-card-name" title={node.name}>
+          {middleTruncate(node.name, cardNameChars)}
+        </span>
+      </span>
+    </>
   )
 }
 
 /**
  * A Kubernetes topology showing real owner references plus a concise
- * load-balancer-to-Service-to-workload traffic path, drawn the way Argo CD
- * draws it: wide pills in left-to-right tiers, joined by neutral elbows.
- * Cards remain ordinary buttons so the canvas is keyboard navigable and not a
- * black box to assistive technology.
+ * load-balancer-to-Service-to-workload traffic path, in left-to-right tiers.
+ * Only what is connected is drawn; the rest is listed underneath. Cards are
+ * ordinary buttons, so the canvas is keyboard navigable and not a black box to
+ * assistive technology.
  */
-export function ResourceGraph({ nodes, selectedUid, onSelect, onDelete, onLogs, label }: Props) {
-  const [zoom, setZoom] = useState(1)
-  // Once the operator picks a zoom, the canvas stops re-fitting itself on every
-  // resize — otherwise their choice would be undone by a sidebar opening.
-  const [zoomPinned, setZoomPinned] = useState(false)
-  const scrollRef = useRef<HTMLDivElement | null>(null)
+export function ResourceGraph({
+  nodes,
+  filters,
+  onFilters,
+  selectedUid,
+  actions,
+  label,
+  operationRunning = false,
+  end,
+}: Props) {
   const markerPrefix = useId().replace(/:/g, '')
-  const layout = layoutResourceGraph(nodes)
-  const resourceCount = layout.nodes.filter((node) => !node.virtual).length
-  const layoutWidth = layout.width
-  const layoutHeight = layout.height
-  const healthyCount = layout.nodes.filter(
-    (node) => !node.virtual && healthTone(node.healthStatus) === 'ok',
-  ).length
+  const descriptionId = `${markerPrefix}-controls`
+  const changed = useHealthFlash(nodes)
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set())
 
-  const fit = useCallback(
-    (floor = minZoom) => {
-      const viewport = scrollRef.current
-      if (!viewport || layoutWidth === 0 || layoutHeight === 0) return
-      const availableWidth = viewport.clientWidth - canvasPadding * 2
-      const availableHeight = canvasMaxHeight - canvasPadding - canvasBottomPadding
-      // Never magnifies: a two-node graph blown up to fill the panel looks broken.
-      setZoom(
-        Math.max(
-          floor,
-          clamp(Math.min(1, availableWidth / layoutWidth, availableHeight / layoutHeight)),
-        ),
-      )
-    },
-    [layoutHeight, layoutWidth],
+  const shown = filterResources(nodes, filters)
+  const { drawn, listed } = splitConnected(shown)
+  const grouped = groupResources(drawn, nodes, expanded)
+  const layout = layoutResourceGraph(grouped.nodes)
+  const ordered = ownerFirstOrder(layout.nodes)
+  const searching = filters.search.trim() !== ''
+  // A group matches when any resource folded into it does.
+  const matchesSearch = (node: ResourceNode) =>
+    (grouped.groups.get(node.uid)?.members ?? [node]).some((member) =>
+      matchesResourceSearch(member, filters.search),
+    )
+  const matches = new Set(layout.nodes.filter(matchesSearch).map((node) => node.uid))
+  const matchCount = shown.filter((node) => matchesResourceSearch(node, filters.search)).length
+
+  const unhealthy = ordered.filter((node) => !node.virtual && isUnhealthy(node))
+  const path = troublePath(
+    unhealthy.map((node) => node.uid),
+    layout.edges,
   )
 
-  // The graph is often wider than the panel, so it opens fitted rather than
-  // clipped, and follows the panel as it resizes until the operator zooms.
-  useLayoutEffect(() => {
-    if (!zoomPinned) fit(minAutoZoom)
-  }, [fit, zoomPinned])
+  // The search only dims, so it must not refit and lose the reader's place.
+  const fitKey = JSON.stringify({ ...filters, search: '' })
+  const { zoom, panning, scrollRef, sizerRef, zoomBy, resetFit, canvasHandlers } = usePanZoom({
+    contentWidth: layout.width,
+    contentHeight: layout.height,
+    fitKey,
+    start: unhealthy[0],
+  })
 
-  useEffect(() => {
-    const viewport = scrollRef.current
-    // Re-fitting on resize is an enhancement on top of the fit that already
-    // ran on mount, so an environment without the observer simply keeps it.
-    if (!viewport || zoomPinned || typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(() => fit(minAutoZoom))
-    observer.observe(viewport)
-    return () => observer.disconnect()
-  }, [fit, zoomPinned])
+  const summary = searching
+    ? `${matchCount} of ${plural(nodes.length, 'resource')} ${matchCount === 1 ? 'matches' : 'match'}`
+    : shown.length < nodes.length
+      ? `${shown.length} of ${plural(nodes.length, 'resource')}`
+      : plural(nodes.length, 'resource')
 
-  function adjustZoom(delta: number) {
-    setZoomPinned(true)
-    setZoom((current) => clamp(current + delta))
-  }
+  const zoomControls = drawn.length > 0 && (
+    <div className="graph-zoom" role="group" aria-label="Zoom">
+      <Button
+        size="sm"
+        variant="ghost"
+        iconOnly
+        aria-label="Zoom out"
+        title="Zoom out (−)"
+        disabled={zoom <= minZoom}
+        onClick={() => zoomBy(-zoomStep)}
+      >
+        −
+      </Button>
+      <span className="graph-zoom-value num">{Math.round(zoom * 100)}%</span>
+      <Button
+        size="sm"
+        variant="ghost"
+        iconOnly
+        aria-label="Zoom in"
+        title="Zoom in (+)"
+        disabled={zoom >= maxZoom}
+        onClick={() => zoomBy(zoomStep)}
+      >
+        +
+      </Button>
+      <Button size="sm" variant="ghost" title="Fit the graph (0)" onClick={resetFit}>
+        Fit
+      </Button>
+    </div>
+  )
 
   return (
     <div className="graph-shell">
-      <div className="graph-toolbar">
-        <div className="graph-toolbar-title">
-          <span className="graph-toolbar-kicker">Live dependency map</span>
-          <strong>Kubernetes topology</strong>
-        </div>
-        <div
-          className="graph-toolbar-summary"
-          aria-label={`${healthyCount} of ${resourceCount} resources healthy`}
-        >
-          <span>
-            <i className="graph-summary-dot" />
-            {healthyCount} healthy
-          </span>
-          <span>
-            {resourceCount} {resourceCount === 1 ? 'resource' : 'resources'}
-          </span>
-        </div>
-      </div>
+      <ResourceToolbar
+        nodes={nodes}
+        filters={filters}
+        onChange={onFilters}
+        summary={summary}
+        end={
+          <>
+            {expanded.size > 0 && (
+              <Button size="sm" variant="ghost" onClick={() => setExpanded(new Set())}>
+                Regroup
+              </Button>
+            )}
+            {zoomControls}
+            {end}
+          </>
+        }
+      />
 
-      <div className="graph-viewport">
-        <div className="graph-scroll" ref={scrollRef} style={{ maxHeight: canvasMaxHeight }}>
-          {/* The transform does not affect layout size, so the scroll area is
-              sized separately or zooming in would clip instead of scroll. */}
+      {shown.length === 0 && (
+        <EmptyState
+          compact
+          title="No resources match these filters"
+          description="Every resource on this cluster is hidden by the kind or status filter."
+          action={<Button onClick={() => onFilters(emptyResourceFilters)}>Clear filters</Button>}
+        />
+      )}
+
+      {drawn.length > 0 && (
+        <>
+          <p className="sr-only" id={descriptionId}>
+            Drag the background to pan. Press plus or minus to zoom and zero to fit the graph. Hold
+            Control or Command and scroll to zoom with the pointer.
+          </p>
           <div
-            className="graph-sizer"
-            style={{ width: layout.width * zoom, height: layout.height * zoom }}
+            className={`graph-scroll${panning ? ' is-panning' : ''}`}
+            ref={scrollRef}
+            style={{ maxHeight: canvasMaxHeight }}
+            role="group"
+            aria-label="Resource graph canvas"
+            aria-describedby={descriptionId}
+            tabIndex={0}
+            {...canvasHandlers}
           >
+            {/* The transform does not affect layout size, so the scroll area is
+                sized separately or zooming in would clip instead of scroll. */}
             <div
-              className="graph-canvas"
-              style={{
-                width: layout.width,
-                height: layout.height,
-                transform: `scale(${zoom})`,
-              }}
+              className="graph-sizer"
+              ref={sizerRef}
+              style={{ width: layout.width * zoom, height: layout.height * zoom }}
             >
-              <div className="graph-lanes" aria-hidden="true">
-                {layout.lanes.map((lane) => (
-                  <div
-                    className="graph-lane"
-                    key={lane.id}
-                    style={{ left: lane.x, width: cardWidth, height: layout.height }}
-                  >
-                    <span className="graph-lane-label">
-                      <i>{String(Number(lane.id) + 1).padStart(2, '0')}</i>
+              <div
+                className="graph-canvas"
+                style={{
+                  width: layout.width,
+                  height: layout.height,
+                  transform: `scale(${zoom})`,
+                }}
+              >
+                <div aria-hidden="true">
+                  {layout.lanes.map((lane) => (
+                    <span
+                      className="graph-lane-label"
+                      key={lane.id}
+                      style={{ left: lane.x, width: cardWidth }}
+                    >
                       {lane.label}
                     </span>
-                  </div>
-                ))}
-              </div>
-              <svg
-                className="graph-edges"
-                width={layout.width}
-                height={layout.height}
-                aria-hidden="true"
-                focusable="false"
-              >
-                <defs>
-                  <marker
-                    id={`${markerPrefix}-owns`}
-                    viewBox="0 0 8 8"
-                    refX="7"
-                    refY="4"
-                    markerWidth="5"
-                    markerHeight="5"
-                    orient="auto"
-                  >
-                    <path d="M 0 0 L 8 4 L 0 8 z" className="graph-arrow--owns" />
-                  </marker>
-                  <marker
-                    id={`${markerPrefix}-routes`}
-                    viewBox="0 0 8 8"
-                    refX="7"
-                    refY="4"
-                    markerWidth="5"
-                    markerHeight="5"
-                    orient="auto"
-                  >
-                    <path d="M 0 0 L 8 4 L 0 8 z" className="graph-arrow--routes" />
-                  </marker>
-                </defs>
-                {layout.edges.map((edge) => (
-                  <path
-                    key={edge.id}
-                    className={`graph-edge graph-edge--${edge.relation}`}
-                    d={edgePath(edge)}
-                    markerEnd={`url(#${markerPrefix}-${edge.relation})`}
-                  />
-                ))}
-              </svg>
+                  ))}
+                </div>
+                <svg
+                  className={`graph-edges${operationRunning ? ' is-flowing' : ''}`}
+                  width={layout.width}
+                  height={layout.height}
+                  aria-hidden="true"
+                  focusable="false"
+                >
+                  {layout.edges.map((edge) => {
+                    const dimmed = searching && !matches.has(edge.from) && !matches.has(edge.to)
+                    const classes = [
+                      'graph-edge',
+                      `graph-edge--${edge.relation}`,
+                      path.has(edge.to) && 'is-trouble',
+                      dimmed && 'is-dimmed',
+                    ]
+                    return (
+                      <path
+                        key={edge.id}
+                        className={classes.filter(Boolean).join(' ')}
+                        d={edgePath(edge)}
+                      />
+                    )
+                  })}
+                </svg>
 
-              <ul className="graph-nodes" aria-label={label}>
-                {layout.nodes.map((node) => {
-                  const className =
-                    `graph-card graph-card--${healthTone(node.healthStatus)} ` +
-                    `graph-card--category-${resourceCategory(node.kind)} ` +
-                    `${node.virtual ? 'graph-card--virtual' : ''} ` +
-                    `${selectedUid === node.uid ? 'is-selected' : ''}`
-                  const ports = node.info?.find((item) => item.name === 'Ports')?.value
-                  const content = (
-                    <>
-                      <span className="graph-card-mark" aria-hidden="true">
+                <ul className="graph-nodes" aria-label={label}>
+                  {ordered.map((node) => {
+                    const group = grouped.groups.get(node.uid)
+                    const cardProps = {
+                      className: [
+                        'graph-card',
+                        node.virtual && 'graph-card--virtual',
+                        group && 'graph-card--group',
+                        selectedUid === node.uid && 'is-selected',
+                        searching && !matches.has(node.uid) && 'is-dimmed',
+                      ]
+                        .filter(Boolean)
+                        .join(' '),
+                      'data-changed': changed.has(node.uid) || undefined,
+                      'data-tone': statusMeta('health', node.healthStatus).tone,
+                    }
+                    return (
+                      <li
+                        key={node.uid}
+                        className="graph-node"
+                        style={{ left: node.x, top: node.y, width: cardWidth, height: cardHeight }}
+                      >
                         {node.virtual ? (
-                          <CloudLoadBalancerMark />
+                          <div
+                            {...cardProps}
+                            role="group"
+                            aria-label={`External load balancer ${node.name}`}
+                          >
+                            <CardContent node={node} />
+                          </div>
+                        ) : group ? (
+                          <button
+                            type="button"
+                            {...cardProps}
+                            aria-label={`${node.name}, show each`}
+                            onClick={() => setExpanded(new Set([...expanded, node.uid]))}
+                          >
+                            <CardContent node={node} />
+                          </button>
                         ) : (
-                          <KubernetesResourceIcon
-                            kind={node.kind}
-                            className="graph-resource-logo"
-                          />
-                        )}
-                      </span>
-                      <span className="graph-card-copy">
-                        <span className="graph-card-kind">
-                          {node.kind}
-                          <i aria-hidden="true">·</i>
-                          <span className="graph-card-age">
-                            {node.virtual ? ports || 'External' : age(node.createdAt)}
-                          </span>
-                        </span>
-                        <span className="graph-card-name" title={node.name}>
-                          {node.name}
-                        </span>
-                      </span>
-                      <span className="graph-card-state">
-                        {node.healthStatus && node.healthStatus !== 'Unknown' && (
-                          <span
-                            className={`graph-health-dot graph-health-dot--${healthTone(
-                              node.healthStatus,
-                            )}`}
-                            title={`Health: ${node.healthStatus}`}
-                            aria-label={node.healthStatus}
-                            role="img"
-                          />
-                        )}
-                        {!node.virtual && node.syncStatus && <SyncMark status={node.syncStatus} />}
-                      </span>
-                    </>
-                  )
-
-                  return (
-                    <li
-                      key={node.uid}
-                      className="graph-node"
-                      style={{
-                        left: node.x,
-                        top: node.y,
-                        width: cardWidth,
-                        height: cardHeight,
-                      }}
-                    >
-                      {node.virtual ? (
-                        <article
-                          className={className}
-                          aria-label={`External load balancer ${node.name}`}
-                        >
-                          <div className="graph-card-primary">{content}</div>
-                        </article>
-                      ) : (
-                        <article className={className}>
-                          <Menu
+                          <ResourceMenu
+                            node={node}
+                            actions={actions}
                             trigger={
                               <button
                                 type="button"
-                                className="graph-card-primary"
+                                {...cardProps}
                                 aria-label={`Actions for ${node.kind} ${node.name}`}
                               >
-                                {content}
+                                <CardContent node={node} />
                               </button>
                             }
-                          >
-                            <MenuItem onSelect={() => onSelect(node)}>Info</MenuItem>
-                            {node.kind.toLowerCase() === 'pod' && (
-                              <MenuItem onSelect={() => onLogs(node)}>Logs</MenuItem>
-                            )}
-                            <MenuItem danger onSelect={() => onDelete(node)}>
-                              Delete
-                            </MenuItem>
-                          </Menu>
-                        </article>
-                      )}
-                    </li>
-                  )
-                })}
-              </ul>
+                          />
+                        )}
+                      </li>
+                    )
+                  })}
+                </ul>
+              </div>
             </div>
           </div>
-        </div>
+        </>
+      )}
 
-        {/* Floating over the canvas rather than in the toolbar, so the controls
-            stay reachable however far the graph has been scrolled. */}
-        <div className="graph-controls">
-          <div className="graph-legend" aria-label="Relationship legend">
-            <span>
-              <i className="graph-legend-line graph-legend-line--owns" />
-              owns
-            </span>
-            <span>
-              <i className="graph-legend-line graph-legend-line--routes" />
-              routes
-            </span>
-          </div>
-          <div className="graph-zoom" role="group" aria-label="Zoom">
-            <button
-              type="button"
-              aria-label="Zoom out"
-              disabled={zoom <= minZoom}
-              onClick={() => adjustZoom(-zoomStep)}
-            >
-              −
-            </button>
-            <span className="graph-zoom-value">{Math.round(zoom * 100)}%</span>
-            <button
-              type="button"
-              aria-label="Zoom in"
-              disabled={zoom >= maxZoom}
-              onClick={() => adjustZoom(zoomStep)}
-            >
-              +
-            </button>
-            <button
-              type="button"
-              className="graph-zoom-fit"
-              onClick={() => {
-                // Pinned, or the resize observer would restore the opening zoom.
-                setZoomPinned(true)
-                fit()
-              }}
-            >
-              Fit
-            </button>
-          </div>
-        </div>
-      </div>
+      <AlsoManaged nodes={searching ? listed.filter(matchesSearch) : listed} actions={actions} />
     </div>
   )
 }

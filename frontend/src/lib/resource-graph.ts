@@ -1,14 +1,14 @@
 import type { ResourceNode } from '../api/onboarding'
 import { buildResourceForest, type ResourceTreeNode } from './resource-tree'
+import { statusMeta } from './status'
 
 /** Geometry for a Kubernetes topology with ownership and traffic relationships. */
 
-/* Compact operator cards keep a five-stage topology close to 1:1 scale on a
-   laptop while leaving enough height for kind, name, and state to scan cleanly. */
-export const cardWidth = 248
-export const cardHeight = 64
-export const columnGap = 44
-export const rowGap = 18
+/* Two lines of text per card, so five stages fit a laptop near 1:1 scale. */
+export const cardWidth = 208
+export const cardHeight = 44
+export const columnGap = 40
+export const rowGap = 10
 
 type GraphResourceNode = ResourceTreeNode & {
   virtual?: boolean
@@ -20,22 +20,25 @@ export type PositionedNode = GraphResourceNode & {
   y: number
 }
 
-export type GraphEdge = {
+type GraphEdge = {
   id: string
   relation: 'owns' | 'routes'
+  /** The uids at either end, so an edge can follow its cards (e.g. dimming). */
+  from: string
+  to: string
   fromX: number
   fromY: number
   toX: number
   toY: number
 }
 
-export type GraphLane = {
+type GraphLane = {
   id: string
   label: string
   x: number
 }
 
-export type ResourceGraphLayout = {
+type ResourceGraphLayout = {
   nodes: PositionedNode[]
   edges: GraphEdge[]
   lanes: GraphLane[]
@@ -153,28 +156,30 @@ function externalLoadBalancers(nodes: ResourceTreeNode[]): GraphResourceNode[] {
       return []
     }
     const address = node.exposure?.addresses[0]
-    return [{
-      ...node,
-      group: 'kubeops.io',
-      version: 'v1',
-      kind: 'LoadBalancer',
-      name: address || 'Pending external address',
-      uid: `external-load-balancer:${node.uid}`,
-      parentUid: '',
-      healthStatus: address ? 'Healthy' : 'Progressing',
-      syncStatus: '',
-      images: [],
-      info: [
-        { name: 'Managed by', value: 'Cloud provider' },
-        ...(node.exposure?.ports?.length
-          ? [{ name: 'Ports', value: node.exposure.ports.join(', ') }]
-          : []),
-      ],
-      children: [],
-      depth: 0,
-      virtual: true as const,
-      sourceUid: node.uid,
-    }]
+    return [
+      {
+        ...node,
+        group: 'kubeops.io',
+        version: 'v1',
+        kind: 'LoadBalancer',
+        name: address || 'Pending external address',
+        uid: `external-load-balancer:${node.uid}`,
+        parentUid: '',
+        healthStatus: address ? 'Healthy' : 'Progressing',
+        syncStatus: '',
+        images: [],
+        info: [
+          { name: 'Managed by', value: 'Cloud provider' },
+          ...(node.exposure?.ports?.length
+            ? [{ name: 'Ports', value: node.exposure.ports.join(', ') }]
+            : []),
+        ],
+        children: [],
+        depth: 0,
+        virtual: true as const,
+        sourceUid: node.uid,
+      },
+    ]
   })
 }
 
@@ -192,17 +197,10 @@ function workloadStem(name: string) {
  * links use a deliberately conservative summary: a matching namespace and name
  * stem, or the namespace's only workload when there is no ambiguity.
  */
-function relatedWorkloadUid(
-  service: ResourceTreeNode,
-  workloads: ResourceTreeNode[],
-) {
-  const candidates = workloads.filter(
-    (workload) => workload.namespace === service.namespace,
-  )
+function relatedWorkloadUid(service: ResourceTreeNode, workloads: ResourceTreeNode[]) {
+  const candidates = workloads.filter((workload) => workload.namespace === service.namespace)
   const serviceStem = workloadStem(service.name)
-  const stemMatches = candidates.filter(
-    (workload) => workloadStem(workload.name) === serviceStem,
-  )
+  const stemMatches = candidates.filter((workload) => workloadStem(workload.name) === serviceStem)
 
   if (stemMatches.length === 1) return stemMatches[0].uid
   if (candidates.length === 1) return candidates[0].uid
@@ -267,9 +265,7 @@ export function layoutResourceGraph(nodes: ResourceNode[]): ResourceGraphLayout 
 
   const auxiliaryNodes = allNodes.filter((node) => !positionedByUid.has(node.uid))
   const routedServices = auxiliaryNodes.filter((node) => serviceTargets.has(node.uid))
-  const remainingAuxiliaries = auxiliaryNodes.filter(
-    (node) => !serviceTargets.has(node.uid),
-  )
+  const remainingAuxiliaries = auxiliaryNodes.filter((node) => !serviceTargets.has(node.uid))
 
   for (const node of routedServices) {
     const target = positionedByUid.get(serviceTargets.get(node.uid) ?? '')
@@ -303,9 +299,10 @@ export function layoutResourceGraph(nodes: ResourceNode[]): ResourceGraphLayout 
     edges.push({
       id: `owns:${parent.uid}->${child.uid}`,
       relation: 'owns',
-      fromX: parent.x + cardWidth,
+      from: parent.uid,
+      to: child.uid,
+      ...facingSides(parent.x, child.x),
       fromY: parent.y + cardHeight / 2,
-      toX: child.x,
       toY: child.y + cardHeight / 2,
     })
   }
@@ -317,6 +314,8 @@ export function layoutResourceGraph(nodes: ResourceNode[]): ResourceGraphLayout 
     edges.push({
       id: `routes:${service.uid}->${workload.uid}`,
       relation: 'routes',
+      from: service.uid,
+      to: workload.uid,
       fromX: service.x + cardWidth,
       fromY: service.y + cardHeight / 2,
       toX: workload.x,
@@ -331,6 +330,8 @@ export function layoutResourceGraph(nodes: ResourceNode[]): ResourceGraphLayout 
     edges.push({
       id: `routes:${loadBalancer.uid}->${service.uid}`,
       relation: 'routes',
+      from: loadBalancer.uid,
+      to: service.uid,
       fromX: positionedLoadBalancer.x + cardWidth,
       fromY: positionedLoadBalancer.y + cardHeight / 2,
       toX: service.x,
@@ -354,37 +355,50 @@ export function layoutResourceGraph(nodes: ResourceNode[]): ResourceGraphLayout 
 }
 
 /**
- * An orthogonal connector: out of the parent, across to a midpoint, down or up
- * to the child's row, then into the child. The quarter-circle corners keep it
- * from reading as a hard schematic.
+ * Where an ownership edge leaves the parent and enters the child. Lanes follow
+ * the kind, not the owner, so a child can sit left of its parent (a claim made
+ * by a StatefulSet) or in the same lane (a CronJob's Job); that one is joined
+ * right side to right side, around the gap between lanes.
  */
-export function edgePath(edge: GraphEdge, radius = 10): string {
-  const midX = edge.fromX + (edge.toX - edge.fromX) / 2
+function facingSides(parentX: number, childX: number) {
+  if (childX > parentX) return { fromX: parentX + cardWidth, toX: childX }
+  if (childX < parentX) return { fromX: parentX, toX: childX + cardWidth }
+  return { fromX: parentX + cardWidth, toX: childX + cardWidth }
+}
+
+/**
+ * An orthogonal connector: out of the parent, across to a midpoint, down or up
+ * to the child's row, then into the child, in whichever direction it lies. The
+ * quarter-circle corners keep it from reading as a hard schematic.
+ */
+export function edgePath(edge: Omit<GraphEdge, 'from' | 'to'>, radius = 10): string {
+  const midX = edge.toX === edge.fromX ? edge.fromX + columnGap / 2 : (edge.fromX + edge.toX) / 2
   if (Math.abs(edge.toY - edge.fromY) < 1) {
     return `M ${edge.fromX} ${edge.fromY} H ${edge.toX}`
   }
   const down = edge.toY > edge.fromY
-  const sweepIn = down ? 1 : 0
-  const sweepOut = down ? 0 : 1
+  // Which way each horizontal leg runs: 1 to the right, -1 to the left.
+  const out = midX > edge.fromX ? 1 : -1
+  const into = edge.toX > midX ? 1 : -1
+  const sweepIn = down === out > 0 ? 1 : 0
+  const sweepOut = down === into > 0 ? 0 : 1
   const corner = Math.min(radius, Math.abs(edge.toY - edge.fromY) / 2)
   const beforeCorner = down ? edge.fromY + corner : edge.fromY - corner
   const afterCorner = down ? edge.toY - corner : edge.toY + corner
 
   return [
     `M ${edge.fromX} ${edge.fromY}`,
-    `H ${midX - corner}`,
+    `H ${midX - out * corner}`,
     `A ${corner} ${corner} 0 0 ${sweepIn} ${midX} ${beforeCorner}`,
     `V ${afterCorner}`,
-    `A ${corner} ${corner} 0 0 ${sweepOut} ${midX + corner} ${edge.toY}`,
+    `A ${corner} ${corner} 0 0 ${sweepOut} ${midX + into * corner} ${edge.toY}`,
     `H ${edge.toX}`,
   ].join(' ')
 }
 
 export function resourceCategory(kind: string) {
   const normalized = normalizedKind(kind)
-  if (
-    ['loadbalancer', 'ingress', 'gateway', 'httproute', 'service'].includes(normalized)
-  ) {
+  if (['loadbalancer', 'ingress', 'gateway', 'httproute', 'service'].includes(normalized)) {
     return 'network'
   }
   if (workloadKinds.has(normalized)) return 'workload'
@@ -392,6 +406,99 @@ export function resourceCategory(kind: string) {
   if (normalized === 'pod') return 'pod'
   if (normalized === 'serviceaccount') return 'identity'
   return 'support'
+}
+
+/**
+ * Cards in DOM order: each owner directly before what it owns, depth first,
+ * and an external load balancer just before its Service. Position on the
+ * canvas is absolute, so this order is what assistive technology and Tab
+ * follow — it has to read as the ownership tree, not column by column.
+ */
+export function ownerFirstOrder(nodes: PositionedNode[]): PositionedNode[] {
+  const byUid = new Map(nodes.map((node) => [node.uid, node]))
+  const loadBalancers = new Map<string, PositionedNode[]>()
+  for (const node of nodes) {
+    if (!node.virtual || !node.sourceUid) continue
+    loadBalancers.set(node.sourceUid, [...(loadBalancers.get(node.sourceUid) ?? []), node])
+  }
+  const ordered: PositionedNode[] = []
+  const visit = (tree: ResourceTreeNode) => {
+    ordered.push(...(loadBalancers.get(tree.uid) ?? []))
+    const positioned = byUid.get(tree.uid)
+    if (positioned) ordered.push(positioned)
+    for (const child of tree.children) visit(child)
+  }
+  for (const root of buildResourceForest(nodes.filter((node) => !node.virtual))) visit(root)
+  // Anything the forest did not reach (a load balancer whose Service is gone)
+  // still gets drawn rather than silently dropped.
+  const placed = new Set(ordered)
+  return [...ordered, ...nodes.filter((node) => !placed.has(node))]
+}
+
+/* Filtering for the graph ---------------------------------------------- */
+
+/** The health buckets offered as filters, in severity-neutral reading order. */
+export const healthFilterLabels = ['Healthy', 'Progressing', 'Degraded', 'Missing', 'Unknown']
+export const syncFilterLabels = ['Synced', 'Out of Sync']
+
+export type ResourceFilters = {
+  /** Kinds to show; empty shows every kind. */
+  kinds: string[]
+  /** A canonical health label, e.g. "Degraded"; empty for any. */
+  health: string
+  /** A canonical sync label, e.g. "Out of Sync"; empty for any. */
+  sync: string
+  /** Drops the high-churn objects a Deployment owns, leaving the declared shape. */
+  hideReplicaSetsAndPods: boolean
+  /** Dims rather than removes, so the owner structure around a match stays readable. */
+  search: string
+}
+
+export const emptyResourceFilters: ResourceFilters = {
+  kinds: [],
+  health: '',
+  sync: '',
+  hideReplicaSetsAndPods: false,
+  search: '',
+}
+
+/** Resources without a health status read as Unknown, as Argo CD shows them. */
+export function resourceHealthLabel(node: ResourceNode) {
+  return statusMeta('health', node.healthStatus || 'Unknown').label
+}
+
+/** Empty for resources Argo CD does not track for sync, such as Pods. */
+export function resourceSyncLabel(node: ResourceNode) {
+  return node.syncStatus ? statusMeta('sync', node.syncStatus).label : ''
+}
+
+const churnKinds = new Set(['replicaset', 'pod'])
+
+/** Applies every filter except the search, which only dims. */
+export function filterResources(nodes: ResourceNode[], filters: ResourceFilters) {
+  return nodes.filter(
+    (node) =>
+      (filters.kinds.length === 0 || filters.kinds.includes(node.kind)) &&
+      (!filters.health || resourceHealthLabel(node) === filters.health) &&
+      (!filters.sync || resourceSyncLabel(node) === filters.sync) &&
+      !(filters.hideReplicaSetsAndPods && churnKinds.has(normalizedKind(node.kind))),
+  )
+}
+
+export function matchesResourceSearch(node: ResourceNode, query: string) {
+  const needle = query.trim().toLowerCase()
+  if (!needle) return true
+  return node.name.toLowerCase().includes(needle) || node.kind.toLowerCase().includes(needle)
+}
+
+/** Counts per label, e.g. how many resources are Degraded. */
+export function countBy(nodes: ResourceNode[], label: (node: ResourceNode) => string) {
+  const counts = new Map<string, number>()
+  for (const node of nodes) {
+    const key = label(node)
+    if (key) counts.set(key, (counts.get(key) ?? 0) + 1)
+  }
+  return counts
 }
 
 /* Sorting for the list view ------------------------------------------- */

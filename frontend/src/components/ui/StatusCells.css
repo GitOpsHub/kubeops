@@ -1,0 +1,95 @@
+.status-cells {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  list-style: none;
+}
+
+.status-cell {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  background: var(--tone-soft);
+  border: 1px solid var(--tone-border);
+  border-radius: var(--radius-xs);
+}
+
+a.status-cell:hover {
+  border-color: var(--tone-solid);
+}
+
+/* Trouble is filled and carries its mark; everything else is pale. */
+.status-cell:is([data-tone='err'], [data-tone='warn']) {
+  background: var(--tone-solid);
+  border-color: var(--tone-solid);
+}
+
+.status-cell:is([data-tone='err'], [data-tone='warn']) .status-mark {
+  color: var(--surface);
+}
+
+.status-cell[data-tone='info'] {
+  border-color: var(--tone-solid);
+}
+
+.status-cell[data-tone='idle'] {
+  background: var(--surface);
+}
+
+/* An old picture says so, whatever it last showed. */
+.status-cell.is-stale {
+  background: repeating-linear-gradient(
+    135deg,
+    var(--surface-sunken) 0 3px,
+    var(--border-strong) 3px 4px
+  );
+  border-color: var(--border-control);
+}
+
+/* The strip: failures stand taller, so they show without colour. */
+.status-cells--sm {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  gap: 2px;
+  align-items: flex-end;
+  height: 16px;
+}
+
+.status-cells--sm .status-cell {
+  width: 8px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+.status-cells--sm .status-cell[data-tone='err'] {
+  height: 16px;
+}
+
+@media (forced-colors: active) {
+  .status-cell:is([data-tone='err'], [data-tone='warn']) {
+    background: CanvasText;
+    forced-color-adjust: none;
+  }
+
+  .status-cell:is([data-tone='err'], [data-tone='warn']) .status-mark {
+    color: Canvas;
+  }
+}
+
+/* A square stays a square, but a thumb gets the space between them too. */
+@media (max-width: 640px) {
+  .status-cells:not(.status-cells--sm) {
+    gap: 8px;
+  }
+
+  a.status-cell {
+    position: relative;
+  }
+
+  a.status-cell::after {
+    position: absolute;
+    inset: -4px;
+    content: '';
+  }
+}

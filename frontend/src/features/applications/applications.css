@@ -1,257 +1,126 @@
-/* Filters ----------------------------------------------------------------- */
-
-.application-filters {
-  display: grid;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--border);
+/* The search takes what the filters leave, so the toolbar keeps to one line. */
+.applications-page .toolbar-search {
+  flex: 1 1 160px;
+  min-width: 160px;
+  max-width: 320px;
 }
 
-.application-filter-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-  align-items: flex-end;
-}
-
-.application-search {
-  flex: 1 1 280px;
-  max-width: 420px;
-}
-
-.tile-sort {
-  display: flex;
-  gap: var(--space-1);
-}
-
-.application-filter-summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-  align-items: center;
-  justify-content: space-between;
-}
-
-.status-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
-.status-chip {
-  --tone: var(--idle);
-
-  display: inline-flex;
-  gap: 6px;
-  align-items: center;
-  height: 28px;
-  padding: 0 var(--space-3);
-  color: var(--text-muted);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
-  font-size: var(--text-xs);
-}
-
-.status-chip strong {
-  color: var(--tone);
-  font-variant-numeric: tabular-nums;
-}
-
-.status-chip:hover {
-  border-color: var(--border-strong);
-}
-
-.status-chip.is-active {
-  color: var(--text);
-  background: color-mix(in srgb, var(--tone) 10%, var(--surface));
-  border-color: var(--tone);
-}
-
-.status-chip--healthy {
-  --tone: var(--ok);
-}
-
-.status-chip--progressing,
-.status-chip--partial {
-  --tone: var(--warn);
-}
-
-.status-chip--failed {
-  --tone: var(--err);
-}
-
-.application-loading {
-  display: grid;
-}
-
-.application-loading-copy {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-3);
-  align-items: center;
-  padding: var(--space-3) var(--space-4);
-  color: var(--text-muted);
-  border-bottom: 1px solid var(--border);
-  font-size: var(--text-xs);
-}
-
-.application-loading-copy strong {
-  color: var(--text);
-}
-
-/* Shared tags ------------------------------------------------------------- */
-
-.platform-ids,
-.environment-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-  min-width: 0;
-}
-
-.environment-tag {
-  --tone: var(--idle);
-
-  display: inline-flex;
-  align-items: center;
-  height: 20px;
-  padding: 0 6px;
-  color: var(--tone);
-  background: color-mix(in srgb, var(--tone) 10%, transparent);
-  border-radius: var(--radius-xs);
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  font-weight: 500;
-}
-
-/* Never a status colour: a green "prod" beside a red "failed" reads as health.
-   Only production is singled out, because that is where care is due. */
-.environment-tag--prod {
-  --tone: var(--accent);
-}
-
-/* Tiles ------------------------------------------------------------------- */
-
-.application-tiles-frame {
-  padding: var(--space-4);
-  background: var(--surface-sunken);
-}
-
-.application-tiles {
-  display: grid;
-  gap: var(--space-3);
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-}
-
-.application-tile {
-  display: grid;
-  gap: var(--space-3);
-  align-content: start;
-  min-width: 0;
-  padding: var(--space-4);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-sm);
-  transition:
-    border-color var(--duration-fast),
-    box-shadow var(--duration-fast);
-}
-
-.application-tile:hover {
-  border-color: var(--border-strong);
-  box-shadow: var(--shadow-md);
-}
-
-.application-tile-head {
-  display: flex;
-  gap: var(--space-3);
-  align-items: flex-start;
-  justify-content: space-between;
-}
-
-.application-tile-name,
 .application-name {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
   overflow: hidden;
-  color: var(--text);
-  font-weight: 600;
-  text-decoration: none;
   text-overflow: ellipsis;
   white-space: nowrap;
-  border-radius: var(--radius-xs);
 }
 
-.application-tile-name {
-  font-family: var(--font-display);
-  font-size: var(--text-md);
+.cell-nowrap {
+  white-space: nowrap;
 }
 
-.application-tile-name:hover,
-.application-name:hover {
-  color: var(--accent);
-}
+/* Key: how to read the glyph and the weight ------------------------------- */
 
-.application-tile-states {
+.matrix-key {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
-.application-tile-facts {
-  display: grid;
-  gap: var(--space-2) var(--space-3);
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.application-tile-facts > div {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-}
-
-.application-tile-fact--wide {
-  grid-column: 1 / -1;
-}
-
-.application-tile-facts dt {
-  color: var(--text-subtle);
-  font-size: var(--text-2xs);
-}
-
-.application-tile-facts dd {
-  font-size: var(--text-xs);
-}
-
-.application-tile-foot {
-  display: flex;
-  gap: var(--space-2);
+  gap: 0 var(--space-5);
   align-items: center;
   justify-content: space-between;
-  padding-top: var(--space-3);
   color: var(--text-subtle);
+  border-top: 1px solid var(--border-subtle);
+  font-size: var(--text-2xs);
+  line-height: var(--leading-2xs);
+}
+
+.matrix-key > p {
+  padding: var(--space-2) var(--inset);
+}
+
+/* By environment ----------------------------------------------------------- */
+
+.matrix-key + .table-scroll .data-table {
   border-top: 1px solid var(--border);
+}
+
+.application-matrix .matrix-name {
+  width: 260px;
+}
+
+/* A column per environment, so a version is followed along a row by eye. */
+.application-matrix .matrix-cell {
+  border-left: 1px solid var(--border-subtle);
+}
+
+.application-matrix td.matrix-cell {
+  padding-block: 0;
+}
+
+/* The whole line is the link, and it is the cell's full height. */
+.release-link {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  min-height: calc(var(--row) - 1px);
+  margin-inline: calc(var(--space-3) * -1);
+  padding-inline: var(--space-3);
+  color: var(--text);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.release-link:focus-visible {
+  outline-offset: -2px;
+}
+
+.release-link:hover .release-tag {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.release-tag {
+  overflow: hidden;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  font-variant-ligatures: none;
+  text-overflow: ellipsis;
+}
+
+/* A version the next environment does not have yet. */
+.release-tag.is-ahead {
+  color: var(--text);
+  font-weight: var(--weight-semibold);
+}
+
+.release-reason {
+  overflow: hidden;
+  color: var(--tone-fg);
+  font-weight: var(--weight-semibold);
+  text-overflow: ellipsis;
+}
+
+.release-reason .status-mark {
+  margin-right: var(--space-1);
+  vertical-align: -1px;
+}
+
+.release-reason[data-tone='idle'] {
+  color: var(--text-muted);
+  font-weight: var(--weight-regular);
+}
+
+.release-region {
+  margin-left: auto;
+  color: var(--text-subtle);
   font-size: var(--text-2xs);
 }
 
-.application-tile-foot a {
-  font-weight: 500;
-  text-decoration: none;
-}
+/* Table --------------------------------------------------------------------- */
 
-/* Table ------------------------------------------------------------------- */
-
-.applications-table {
-  min-width: 920px;
-}
-
-.applications-table .cell-stack {
-  max-width: 260px;
-}
-
-.col-expander {
-  width: 44px;
-  padding-right: 0 !important;
+.applications-table .col-expander {
+  width: 48px;
+  padding-right: 0;
 }
 
 .row-expander {
@@ -259,6 +128,7 @@
   place-items: center;
   width: 28px;
   height: 28px;
+  margin: -2px 0 -2px -6px;
   padding: 0;
   color: var(--text-muted);
   background: none;
@@ -268,96 +138,188 @@
 
 .row-expander:hover {
   color: var(--text);
-  background: var(--surface-sunken);
+  background: var(--surface-selected);
 }
 
 .row-expander svg {
-  width: 12px;
-  height: 12px;
-  fill: none;
-  stroke: currentcolor;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-width: 1.8;
-  transition: transform var(--duration-fast);
+  width: 16px;
+  height: 16px;
+  transition: transform var(--dur-fast) var(--ease-out);
 }
 
 .row-expander[aria-expanded='true'] svg {
   transform: rotate(90deg);
 }
 
-.applications-table > tbody > tr.is-expanded > td {
-  border-bottom-color: transparent;
+/* Block-level, so a mark centres in its row instead of sitting on a baseline. */
+.applications-table td > :is(.status, .sync-link) {
+  display: flex;
 }
 
-.expanded-row > td {
-  padding: 0 var(--space-4) var(--space-4) 52px;
-  background: var(--surface) !important;
-}
-
-.application-targets {
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-}
-
-.application-targets-heading {
+.platform-ids {
   display: flex;
   gap: var(--space-3);
   align-items: center;
-  justify-content: space-between;
-  padding: var(--space-2) var(--space-3);
+  min-width: 0;
+}
+
+.platform-logo {
+  width: 14px;
+  height: 14px;
+  margin-right: 6px;
+  vertical-align: -2px;
+}
+
+.argo-link {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  min-height: 24px;
+  white-space: nowrap;
+}
+
+.argo-link svg {
+  width: 12px;
+  height: 12px;
+}
+
+/* The targets hang from their row, in line with its name. The nested table is
+   one level in, so the flush table's edge padding and sticky header, which
+   reach every table inside it, are undone. */
+.applications-table .data-table .expanded-row > td:first-child {
+  padding: 0 var(--inset) var(--space-3) calc(var(--inset) + 32px);
   background: var(--surface-sunken);
-  border-bottom: 1px solid var(--border);
+}
+
+.expanded-row .application-targets .data-table.data-table thead th {
+  position: static;
+  background: transparent;
+}
+
+.expanded-row .application-targets .data-table.data-table :is(th, td):first-child {
+  padding-left: 0;
+}
+
+.application-targets .data-table tbody th {
   font-size: var(--text-xs);
 }
 
-.application-targets-heading code {
+.application-targets-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  align-items: center;
+  padding-top: var(--space-2);
   color: var(--text-muted);
   font-size: var(--text-2xs);
 }
 
-.application-targets-heading a {
-  font-weight: 500;
-  text-decoration: none;
+.application-targets-foot code {
+  overflow-wrap: anywhere;
 }
 
-.target-table th {
-  position: static;
-  background: var(--surface);
+.application-targets-foot > a {
+  margin-left: var(--space-3);
 }
 
-.target-table td {
-  height: 40px;
-  font-size: var(--text-xs);
-}
-
-.target-table tr > td:first-child {
-  box-shadow: inset 3px 0 0 transparent;
-}
-
-.target-table tr.target-row--ok > td:first-child {
-  box-shadow: inset 3px 0 0 var(--ok);
-}
-
-.target-table tr.target-row--warn > td:first-child {
-  box-shadow: inset 3px 0 0 var(--warn);
-}
-
-.target-table tr.target-row--err > td:first-child {
-  box-shadow: inset 3px 0 0 var(--err);
-}
-
-@media (max-width: 720px) {
-  .application-filter-row > .field {
-    flex: 1 1 140px;
+@media (max-width: 1280px) {
+  .application-matrix .matrix-name {
+    width: auto;
   }
 
-  .application-filter-row .select {
-    width: 100%;
+  /* The reason drops under the version instead of widening its column. */
+  .release-link {
+    flex-wrap: wrap;
+    gap: 0 var(--space-2);
+    align-content: center;
+    padding-block: var(--space-1);
+  }
+}
+
+@media (max-width: 640px) {
+  .applications-page .toolbar-search {
+    flex: 1 0 100%;
+    max-width: none;
   }
 
-  .application-tiles-frame {
-    padding: var(--space-3);
+  .matrix-key > p {
+    padding-top: 0;
+  }
+
+  .matrix-key + .row-list {
+    border-top: 1px solid var(--border);
+  }
+
+  .application-matrix > li {
+    padding-block: var(--space-1);
+  }
+
+  .application-matrix .application-name {
+    display: flex;
+    align-items: center;
+    min-height: 36px;
+    font-size: var(--text-sm);
+  }
+
+  /* Fixed tracks, so versions and glyphs line up from one row to the next. */
+  .release-link {
+    display: grid;
+    gap: var(--space-2);
+    grid-template-columns: 44px 84px 36px minmax(0, 1fr);
+    margin-inline: calc(var(--inset) * -1);
+    padding-inline: var(--inset);
+  }
+
+  .release-environment {
+    overflow: hidden;
+    color: var(--text-muted);
+    text-overflow: ellipsis;
+  }
+
+  .release-region {
+    grid-column: 2 / -1;
+    margin: calc(var(--space-2) * -1) 0 var(--space-2);
+  }
+
+  .application-row {
+    display: flex;
+    gap: var(--space-2);
+    align-items: flex-start;
+  }
+
+  .application-row-copy {
+    display: grid;
+    flex: 1;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .application-row-line {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--space-3);
+    align-items: center;
+    justify-content: space-between;
+    min-width: 0;
+  }
+
+  .application-row-scope {
+    margin-right: auto;
+  }
+
+  .application-targets {
+    margin-top: var(--space-2);
+    --inset: 0px;
+  }
+
+  .application-targets-foot > a {
+    flex-basis: 100%;
+    margin-left: 0;
+  }
+
+  .target-line {
+    display: grid;
+    gap: 2px;
+    overflow-wrap: anywhere;
   }
 }

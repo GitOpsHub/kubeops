@@ -31,7 +31,7 @@ type Repository interface {
 	ListSyncRuns(context.Context, int, []string) ([]model.SyncRun, error)
 	QueueSync(context.Context, string, string) (model.SyncRun, error)
 	GetKubespinArgoDetails(context.Context, string) (model.KubespinArgoCDDetails, error)
-	Overview(context.Context, []string) (model.OverviewStats, error)
+	Overview(context.Context, []string, time.Duration) (model.OverviewStats, error)
 	RecordApplicationOperation(context.Context, model.ApplicationOperation) error
 	ListApplicationOperations(context.Context, string, int) ([]model.ApplicationOperation, error)
 }
@@ -689,20 +689,22 @@ func resourceRef(r *http.Request) (onboarding.ResourceRef, bool) {
 	return ref, true
 }
 
-// writeResourceError maps the shared failure modes of the resource endpoints.
-func (api *API) writeResourceError(w http.ResponseWriter, r *http.Request, err error, action string) {
+// writeResourceError maps the shared failure modes of the resource endpoints
+// and returns the status it wrote, or 0 when the caller had hung up.
+func (api *API) writeResourceError(w http.ResponseWriter, r *http.Request, err error, action string) int {
 	var validationError onboarding.ValidationError
+	status, message := http.StatusBadGateway, "Argo CD could not be reached"
 	switch {
 	case aborted(r):
-		return
+		return 0
 	case errors.Is(err, pgx.ErrNoRows):
-		writeError(w, http.StatusNotFound, "application onboarding not found")
+		status, message = http.StatusNotFound, "application onboarding not found"
 	case errors.Is(err, onboarding.ErrTargetNotFound):
-		writeError(w, http.StatusNotFound, "deployment target not found")
+		status, message = http.StatusNotFound, "deployment target not found"
 	case errors.Is(err, onboarding.ErrResourceNotFound):
 		slog.Warn(action, "error", err,
 			"onboarding", r.PathValue("id"), "target", r.PathValue("targetId"))
-		writeError(w, http.StatusNotFound, "resource not found in Argo CD")
+		status, message = http.StatusNotFound, "resource not found in Argo CD"
 	case errors.Is(err, onboarding.ErrApplicationNotFound):
 		// A missing application is not a missing resource: the deployment target
 		// points at an application Argo CD will not show us, so every resource
@@ -711,16 +713,17 @@ func (api *API) writeResourceError(w http.ResponseWriter, r *http.Request, err e
 		// leave no trace at all in the deployment logs.
 		slog.Warn(action, "error", err,
 			"onboarding", r.PathValue("id"), "target", r.PathValue("targetId"))
-		writeError(w, http.StatusNotFound,
-			"Argo CD has no application for this deployment target")
+		status, message = http.StatusNotFound,
+			"Argo CD has no application for this deployment target"
 	case errors.Is(err, onboarding.ErrPodLogsForbidden):
-		writeError(w, http.StatusForbidden, "Pod log access is not configured in Argo CD")
+		status, message = http.StatusForbidden, "Pod log access is not configured in Argo CD"
 	case errors.As(err, &validationError):
-		writeError(w, http.StatusUnprocessableEntity, validationError.Message)
+		status, message = http.StatusUnprocessableEntity, validationError.Message
 	default:
 		slog.Error(action, "error", err)
-		writeError(w, http.StatusBadGateway, "Argo CD could not be reached")
 	}
+	writeError(w, status, message)
+	return status
 }
 
 func (api *API) applicationResources(w http.ResponseWriter, r *http.Request) {
@@ -895,6 +898,8 @@ func (api *API) scaleApplicationOnboarding(w http.ResponseWriter, r *http.Reques
 		return
 	case err != nil:
 		slog.Error("scale application onboarding", "error", err)
+		api.recordOperation(r, r.PathValue("id"), "", "scale",
+			map[string]any{"replicas": *input.Replicas}, operationFailed)
 		writeError(w, http.StatusInternalServerError, "unable to scale application")
 		return
 	}
@@ -927,17 +932,18 @@ func (api *API) runApplicationAction(
 		writeError(w, http.StatusNotFound, "application onboarding not found")
 		return
 	}
+	params := map[string]any{}
+	if action == "sync" {
+		_, params = syncOperation(onboarding.DefaultSyncOptions())
+	}
 	if err != nil {
 		if aborted(r) {
 			return
 		}
 		slog.Error(action+" application onboarding", "onboarding", id, "error", err)
+		api.recordOperation(r, id, "", action, params, operationFailed)
 		writeError(w, http.StatusInternalServerError, "unable to "+action+" application")
 		return
-	}
-	params := map[string]any{}
-	if action == "sync" {
-		_, params = syncOperation(onboarding.DefaultSyncOptions())
 	}
 	api.recordOperation(r, id, "", action, params, operationSucceeded)
 	writeJSON(w, http.StatusOK, item)

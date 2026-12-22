@@ -1,0 +1,78 @@
+/* Equal columns, each under its own length of rule; the rule is ink as far as
+   the flow has come. */
+.stepper {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: var(--space-1);
+  list-style: none;
+}
+
+.stepper-step {
+  min-width: 0;
+  border-top: 2px solid var(--border);
+}
+
+.stepper-step--current,
+.stepper-step--complete {
+  border-top-color: var(--accent);
+}
+
+.stepper-button {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  width: 100%;
+  min-height: 36px;
+  padding: var(--space-2) var(--space-1) var(--space-1) 0;
+  color: var(--text-muted);
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-xs);
+  font-size: var(--text-xs);
+}
+
+button.stepper-button:hover .stepper-label {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.stepper-marker {
+  flex: 0 0 auto;
+  color: var(--text-subtle);
+  font-variant-numeric: tabular-nums;
+}
+
+.stepper-copy {
+  display: grid;
+  min-width: 0;
+}
+
+.stepper-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stepper-step--current .stepper-label {
+  color: var(--text);
+  font-weight: var(--weight-semibold);
+}
+
+.stepper-description {
+  color: var(--text-subtle);
+  font-size: var(--text-2xs);
+}
+
+.stepper-compact {
+  padding-top: var(--space-2);
+  color: var(--text-muted);
+  border-top: 2px solid var(--accent);
+  font-size: var(--text-xs);
+}
+
+.stepper-compact strong {
+  color: var(--text);
+  font-weight: var(--weight-semibold);
+}

@@ -1,42 +1,27 @@
+import { useCallback, useState } from 'react'
+import {
+  getApplicationOperations,
+  getTargetEvents,
+  getValuesRevisions,
+  type ArgoAppStatus,
+  type KubeEvent,
+} from '../../api/argo'
 import type { ApplicationOnboarding } from '../../api/onboarding'
-import { relativeTime } from '../../lib/format'
+import { LoadingState } from '../../components/ui/LoadingState'
+import { Section } from '../../components/ui/Section'
+import { StatusMark } from '../../components/ui/StatusMark'
+import { usePolledResource } from '../../hooks/usePolledResource'
+import { clockTime } from '../../lib/format'
+import { isWarning } from '../argo/events'
+import { buildTimeline, type TimelineEvent } from './timeline-events'
 import './timeline.css'
 
 /**
- * The application lifecycle as a dated log.
- *
- * There is no events API — the record carries timestamps, not history — so
- * every entry here is derived from a field that is genuinely timestamped.
- * Nothing is given an invented time: the values commit rides along as the
- * detail of the update it belongs to, and a stage that has not happened yet is
- * shown as pending rather than dated.
+ * The application's history as one dated log: what KubeOps was asked to do,
+ * what changed in Git, what Argo CD deployed, and what the cluster warned
+ * about. Each source is optional — one that fails leaves a note rather than
+ * an empty tab, and the record's own timestamps are always there.
  */
-
-type Tone = 'ok' | 'warn' | 'err' | 'idle'
-
-type TimelineEvent = {
-  id: string
-  at: string | null
-  title: string
-  detail?: string
-  meta?: string
-  tone: Tone
-  href?: string
-  icon: 'onboard' | 'rollout' | 'complete' | 'update' | 'offboard'
-}
-
-function statusTone(status: string): Tone {
-  switch (status) {
-    case 'healthy':
-      return 'ok'
-    case 'failed':
-      return 'err'
-    case 'offboarded':
-      return 'idle'
-    default:
-      return 'warn'
-  }
-}
 
 function dayLabel(value: string, now: Date) {
   const at = new Date(value)
@@ -50,151 +35,138 @@ function dayLabel(value: string, now: Date) {
   return at.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
-const icons: Record<TimelineEvent['icon'], string> = {
-  onboard: 'M9 3.5v11M4.5 9h9',
-  rollout: 'M3.5 9h5l1.5-3 2 6 1.5-3h3',
-  complete: 'M4 9.5 7.5 13 14 5.5',
-  update: 'M14 9a5 5 0 1 1-1.6-3.7M14 3v3h-3',
-  offboard: 'M4.5 5.5h9M7 5.5V4h4v1.5M6 5.5l.6 8.5h6.8l.6-8.5',
-}
-
-function buildTimeline(record: ApplicationOnboarding): TimelineEvent[] {
-  const events: TimelineEvent[] = [
-    {
-      id: 'onboarded',
-      at: record.createdAt,
-      title: 'Onboarded',
-      detail: `${record.environment}-${record.region} · ${record.namespace}`,
-      tone: 'idle',
-      icon: 'onboard',
-    },
-  ]
-
-  if (record.updatedAt && record.updatedAt !== record.createdAt) {
-    const revision = record.valuesCommitSha || record.valuesRevision
-    events.push({
-      id: 'updated',
-      at: record.updatedAt,
-      title: 'Configuration updated',
-      detail: `${record.chartName} ${record.chartRevision}`,
-      meta: revision ? `values ${revision.slice(0, 12)}` : undefined,
-      tone: 'idle',
-      icon: 'update',
-    })
-  }
-
-  for (const target of record.targets) {
-    events.push({
-      id: `target-${target.id}`,
-      at: target.updatedAt,
-      title: `${target.clusterName} · ${target.status}`,
-      detail: target.message || `${target.syncStatus} · ${target.healthStatus}`,
-      meta: target.region,
-      tone: statusTone(target.status),
-      href: target.argoApplicationUrl,
-      icon: target.status === 'offboarded' ? 'offboard' : 'rollout',
-    })
-  }
-
-  events.push(
-    record.completedAt
-      ? {
-          id: 'completed',
-          at: record.completedAt,
-          title: 'Rollout completed',
-          detail: 'Every deployment target reached its desired state.',
-          tone: 'ok',
-          icon: 'complete',
-        }
-      : {
-          id: 'completed',
-          at: null,
-          title: 'Rollout completed',
-          detail: 'Waiting for every deployment target to settle.',
-          tone: 'idle',
-          icon: 'complete',
-        },
-  )
-
-  // Newest first, with anything still pending held above the dated log.
-  return events.sort((left, right) => {
-    if (!left.at) return -1
-    if (!right.at) return 1
-    return right.at.localeCompare(left.at)
-  })
-}
-
-function TimelineRow({ event, now }: { event: TimelineEvent; now: number }) {
+function TimelineRow({ event }: { event: TimelineEvent }) {
+  const [open, setOpen] = useState(false)
+  // Only trouble is marked; a mark on every line would mark nothing.
+  const marked = event.tone === 'err' || event.tone === 'warn'
   return (
-    <li className={`timeline-entry timeline-entry--${event.tone}`}>
-      <span className="timeline-marker" aria-hidden="true">
-        <svg viewBox="0 0 18 18">
-          <path d={icons[event.icon]} />
-        </svg>
-      </span>
-      <div className="timeline-copy">
-        <div className="timeline-headline">
-          <strong>{event.title}</strong>
-          {event.meta && <span className="timeline-meta">{event.meta}</span>}
-          {event.href && (
-            <a href={event.href} target="_blank" rel="noreferrer">
-              Argo CD ↗
-            </a>
-          )}
-        </div>
-        {event.detail && <span className="timeline-detail">{event.detail}</span>}
-      </div>
+    <li className="timeline-entry">
       {event.at ? (
         <time
-          className="timeline-when"
+          className="timeline-when num"
           dateTime={event.at}
           title={new Date(event.at).toLocaleString()}
         >
-          {relativeTime(event.at, now)}
+          {clockTime(event.at)}
         </time>
       ) : (
-        <span className="timeline-when timeline-when--pending">Pending</span>
+        <span className="timeline-when" />
       )}
+      <span className="timeline-mark">
+        {marked && (
+          <StatusMark tone={event.tone} label={event.tone === 'err' ? 'Failed' : 'Warning'} />
+        )}
+      </span>
+      <div className="timeline-copy">
+        <span className="timeline-headline">
+          <strong>{event.title}</strong>
+          {event.meta && <span className="subtle">{event.meta}</span>}
+          {event.href && (
+            <a href={event.href} target="_blank" rel="noreferrer">
+              {event.hrefLabel ?? 'Open'}
+            </a>
+          )}
+          {event.parts && (
+            <button
+              type="button"
+              className="link-button"
+              aria-expanded={open}
+              aria-label={`${open ? 'Hide' : 'Show'} clusters for ${event.title}`}
+              onClick={() => setOpen(!open)}
+            >
+              {open ? 'Hide clusters' : 'Show clusters'}
+            </button>
+          )}
+        </span>
+        {event.detail && <span className="timeline-detail">{event.detail}</span>}
+        {event.parts && open && (
+          <ul className="timeline-parts">
+            {event.parts.map((part) => (
+              <li key={part.id}>
+                {part.perCluster?.clusterName}
+                {part.meta && <span className="subtle">{part.meta}</span>}
+                {part.href && (
+                  <a href={part.href} target="_blank" rel="noreferrer">
+                    {part.hrefLabel ?? 'Open'}
+                  </a>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </li>
   )
 }
 
-export function ApplicationTimeline({ record }: { record: ApplicationOnboarding }) {
-  const events = buildTimeline(record)
-  const now = new Date()
-  const pending = events.filter((event) => !event.at)
-  const dated = events.filter((event) => event.at)
+type Props = {
+  record: ApplicationOnboarding
+  statuses?: Record<string, ArgoAppStatus | undefined>
+}
 
+export function ApplicationTimeline({ record, statuses = {} }: Props) {
+  const targetKey = record.targets.map((target) => target.id).join(',')
+  const load = useCallback(
+    async (signal: AbortSignal) => {
+      const targetIds = targetKey ? targetKey.split(',') : []
+      const [operations, revisions, ...events] = await Promise.allSettled([
+        getApplicationOperations(record.id, 50, signal),
+        getValuesRevisions(record.id, 20, signal),
+        ...targetIds.map((id) => getTargetEvents(record.id, id, {}, signal)),
+      ])
+      const warnings: Record<string, KubeEvent[]> = {}
+      targetIds.forEach((id, index) => {
+        const result = events[index]
+        if (result.status === 'fulfilled') {
+          warnings[id] = (result.value as KubeEvent[]).filter(isWarning)
+        }
+      })
+      return {
+        operations: operations.status === 'fulfilled' ? operations.value : undefined,
+        commits: revisions.status === 'fulfilled' ? revisions.value.items : undefined,
+        warnings,
+        missing: [
+          operations.status === 'rejected' && 'the KubeOps audit trail',
+          revisions.status === 'rejected' && 'Git history',
+          events.some((result) => result.status === 'rejected') && 'cluster warnings',
+        ].filter(Boolean) as string[],
+      }
+    },
+    [record.id, targetKey],
+  )
+  const query = usePolledResource(load)
+  const sources = query.data
+  const events = buildTimeline(record, { ...sources, statuses })
+
+  const now = new Date()
   // Consecutive events on the same calendar day share one heading.
   const days: { label: string; events: TimelineEvent[] }[] = []
-  for (const event of dated) {
-    const label = dayLabel(event.at as string, now)
+  for (const event of events) {
+    const label = event.at ? dayLabel(event.at, now) : 'Time not reported'
     const current = days[days.length - 1]
     if (current?.label === label) current.events.push(event)
     else days.push({ label, events: [event] })
   }
 
   return (
-    <div className="timeline">
-      {pending.length > 0 && (
-        <section className="timeline-day">
-          <h3 className="timeline-day-label">In progress</h3>
-          <ul>
-            {pending.map((event) => (
-              <TimelineRow key={event.id} event={event} now={now.getTime()} />
-            ))}
-          </ul>
-        </section>
+    <div className="timeline" aria-busy={query.loading}>
+      {query.loading && (
+        <LoadingState shape="none" label="Loading deploys, commits and warnings…" />
+      )}
+      {sources && sources.missing.length > 0 && (
+        <p className="timeline-note" role="note">
+          <StatusMark tone="warn" />
+          Not shown: {sources.missing.join(', ')} could not be loaded.
+        </p>
       )}
       {days.map((day) => (
-        <section className="timeline-day" key={day.label}>
-          <h3 className="timeline-day-label">{day.label}</h3>
-          <ul>
+        <Section flush title={day.label} key={day.label}>
+          <ul className="timeline-list">
             {day.events.map((event) => (
-              <TimelineRow key={event.id} event={event} now={now.getTime()} />
+              <TimelineRow key={event.id} event={event} />
             ))}
           </ul>
-        </section>
+        </Section>
       ))}
     </div>
   )

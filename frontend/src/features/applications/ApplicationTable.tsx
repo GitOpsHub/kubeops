@@ -1,54 +1,48 @@
-import { Fragment, useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { StateDelta, StateDeltaLegend } from '../../components/StateDelta'
-import { StatusBadge } from '../../components/ui/Badge'
-import { SortCaret } from '../../components/ui/DataTable'
-import { sortState } from '../../components/ui/table-sort'
-import { plural } from '../../lib/format'
-import { deltaTone, rollupState } from '../../lib/status'
+import type { CloudSource } from '../../api/inventory'
+import { ChevronRightIcon, ExternalLinkIcon } from '../../components/icons'
+import { SyncLink } from '../../components/SyncLink'
+import { CopyButton } from '../../components/ui/CopyButton'
+import { DataTable, type Column } from '../../components/ui/DataTable'
+import { Status } from '../../components/ui/Status'
+import { Timestamp } from '../../components/ui/Timestamp'
+import { rollupState } from '../../lib/status'
 import {
   flattenTargets,
-  namespaceLabel,
   type ApplicationGroup,
   type SortDirection,
   type SortKey,
+  type TargetRow,
 } from './application-groups'
-import { EnvironmentTags, PlatformIds } from './PlatformIds'
-import '../../components/ui/DataTable.css'
+import { groupTone } from './application-matrix'
+import { NotReported } from './NotReported'
+import { PlatformIds } from './PlatformIds'
 
 type Props = {
   groups: ApplicationGroup[]
+  sources: Map<string, CloudSource>
   sortKey: SortKey
   sortDirection: SortDirection
   onSort: (key: SortKey) => void
-  /** Changes whenever the visible set does, so stale expansions are dropped. */
-  viewKey: string
 }
 
-const toneClass: Record<string, string> = {
-  converged: 'target-row--ok',
-  reconciling: 'target-row--warn',
-  diverged: 'target-row--err',
-  unknown: '',
+function targetsRowId(group: ApplicationGroup) {
+  return `application-targets-${group.key}`
 }
 
-/**
- * The sortable table view. Rows expand into one flat table of deployment
- * targets, so it is hand-built rather than a `DataTable`; it shares that
- * primitive's styles and sort affordance.
- */
-export function ApplicationTable({ groups, sortKey, sortDirection, onSort, viewKey }: Props) {
+/** Which rows are open. One that pages or filters out of view does not stay armed to reopen. */
+function useExpandedRows(groups: ApplicationGroup[]) {
   const [expanded, setExpanded] = useState<string[]>([])
+  const visible = useMemo(() => groups.map((group) => group.key).join('\n'), [groups])
 
-  // Rows that page or filter out of view do not stay armed to reopen.
   useEffect(() => {
-    const visible = new Set(groups.map((group) => group.key))
+    const keys = new Set(visible.split('\n'))
     setExpanded((current) => {
-      const next = current.filter((key) => visible.has(key))
+      const next = current.filter((key) => keys.has(key))
       return next.length === current.length ? current : next
     })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [viewKey])
+  }, [visible])
 
   function toggle(key: string) {
     setExpanded((current) =>
@@ -56,204 +50,206 @@ export function ApplicationTable({ groups, sortKey, sortDirection, onSort, viewK
     )
   }
 
-  function header(key: SortKey, label: string) {
+  return { isExpanded: (key: string) => expanded.includes(key), toggle }
+}
+
+/**
+ * The sortable table view. Each row expands into one flat table of its
+ * deployment targets, ordered the way an operator promotes.
+ */
+export function ApplicationTable({ groups, sources, sortKey, sortDirection, onSort }: Props) {
+  const { isExpanded, toggle } = useExpandedRows(groups)
+
+  const expander = (group: ApplicationGroup) => {
+    const open = isExpanded(group.key)
     return (
-      <button type="button" className="column-sort" onClick={() => onSort(key)}>
-        {label}
-        <SortCaret active={key === sortKey} direction={sortDirection} />
+      <button
+        type="button"
+        className="row-expander"
+        aria-expanded={open}
+        aria-controls={open ? targetsRowId(group) : undefined}
+        aria-label={`${open ? 'Hide' : 'Show'} deployment targets for ${group.name}`}
+        onClick={() => toggle(group.key)}
+      >
+        <ChevronRightIcon />
       </button>
     )
   }
+  const name = (group: ApplicationGroup) => (
+    <Link className="name-link application-name" to={`/applications/${group.applicationId}`}>
+      {group.name}
+    </Link>
+  )
+  const syncLink = (group: ApplicationGroup) => {
+    if (group.targets.length === 0) return <NotReported label="No targets" />
+    // An offboarded target's resources are missing on purpose, not at fault.
+    const live = group.targets.filter((target) => target.status !== 'offboarded')
+    if (live.length === 0) return <NotReported label="Offboarded" />
+    const rollup = rollupState(live)
+    return <SyncLink sync={rollup.syncStatus} health={rollup.healthStatus} />
+  }
+
+  const columns: Column<ApplicationGroup>[] = [
+    {
+      id: 'expander',
+      header: null,
+      headerLabel: 'Expand row',
+      className: 'col-expander',
+      cell: expander,
+    },
+    { id: 'name', header: 'Application', sortable: true, minWidth: 180, cell: name },
+    {
+      id: 'status',
+      header: 'Status',
+      sortable: true,
+      cell: (group) => <Status domain="lifecycle" status={group.status} />,
+    },
+    { id: 'sync', header: 'Health and sync', cell: syncLink },
+    {
+      id: 'environments',
+      header: 'Environments',
+      cell: (group) => <span className="cell-muted">{group.environments.join(', ')}</span>,
+    },
+    {
+      id: 'targets',
+      header: 'Targets',
+      sortable: true,
+      align: 'end',
+      cell: (group) => group.targets.length,
+    },
+    {
+      id: 'platforms',
+      header: 'Platforms',
+      cell: (group) => <PlatformIds ids={group.platformIds} sources={sources} />,
+    },
+    {
+      id: 'updated',
+      header: 'Updated',
+      className: 'cell-nowrap',
+      cell: (group) => <Timestamp className="cell-muted" value={group.updatedAt} />,
+    },
+  ]
 
   return (
-    <>
-      <StateDeltaLegend />
-      <div className="table-scroll">
-        <table className="data-table applications-table">
-          <thead>
-            <tr>
-              <th className="col-expander" aria-label="Expand row" />
-              <th aria-sort={sortState(sortKey === 'name', sortDirection)}>
-                {header('name', 'Application')}
-              </th>
-              <th>Platform</th>
-              <th>Scope</th>
-              <th aria-sort={sortState(sortKey === 'targets', sortDirection)}>
-                {header('targets', 'Releases')}
-              </th>
-              <th>Reconciliation</th>
-              <th aria-sort={sortState(sortKey === 'status', sortDirection)}>
-                {header('status', 'Status')}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {groups.map((group) => {
-              const isExpanded = expanded.includes(group.key)
-              const rollup = rollupState(group.targets)
-              const namespace = namespaceLabel(group)
-              const targetsRowId = `application-targets-${group.key}`
-              return (
-                <Fragment key={group.key}>
-                  <tr className={isExpanded ? 'is-expanded' : undefined}>
-                    <td className="col-expander">
-                      <button
-                        type="button"
-                        className="row-expander"
-                        aria-expanded={isExpanded}
-                        aria-controls={targetsRowId}
-                        aria-label={`${isExpanded ? 'Hide' : 'Show'} deployment targets for ${group.name}`}
-                        onClick={() => toggle(group.key)}
-                      >
-                        <svg viewBox="0 0 12 12" aria-hidden="true">
-                          <path d="M4 2l4 4-4 4" />
-                        </svg>
-                      </button>
-                    </td>
-                    {/* Namespace rides under the name: it confirms the row
-                        rather than being scanned. The UUID lives in the title
-                        and the expanded header, where it can be copied. */}
-                    <td>
-                      <span className="cell-stack">
-                        <Link
-                          className="application-name"
-                          to={`/applications/${group.applicationId}`}
-                          title={`${group.name} · ${group.applicationId}`}
-                        >
-                          {group.name}
-                        </Link>
-                        <small className="mono truncate" title={namespace}>
-                          {namespace}
-                        </small>
-                      </span>
-                    </td>
-                    <td>
-                      <PlatformIds ids={group.platformIds} />
-                    </td>
-                    {/* Environment and region are one thought: where it runs. */}
-                    <td>
-                      <span className="cell-stack">
-                        <EnvironmentTags environments={group.environments} />
-                        <small className="mono truncate" title={group.regions.join(', ')}>
-                          {group.regions.length > 0 ? group.regions.join(' · ') : '—'}
-                        </small>
-                      </span>
-                    </td>
-                    <td>
-                      <span className="cell-stack">
-                        {plural(group.records.length, 'release')}
-                        <small>{plural(group.targets.length, 'target')}</small>
-                      </span>
-                    </td>
-                    <td>
-                      <StateDelta
-                        syncStatus={rollup.syncStatus}
-                        healthStatus={rollup.healthStatus}
-                      />
-                    </td>
-                    <td>
-                      <StatusBadge status={group.status} />
-                    </td>
-                  </tr>
-                  {isExpanded && (
-                    <tr className="expanded-row" id={targetsRowId}>
-                      <td colSpan={7}>
-                        <div className="application-targets">
-                          <div className="application-targets-heading">
-                            <code title={group.applicationId}>ID {group.applicationId}</code>
-                            <Link to={`/applications/${group.applicationId}`}>
-                              Open application →
-                            </Link>
-                          </div>
-                          <table
-                            className="data-table target-table"
-                            aria-label={`Deployment targets for ${group.name}`}
-                          >
-                            <thead>
-                              <tr>
-                                <th>Environment</th>
-                                <th>Region</th>
-                                <th>Namespace</th>
-                                <th>Cluster</th>
-                                <th>Reconciliation</th>
-                                <th>Status</th>
-                                <th>Argo</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {flattenTargets(group.records).map((row) => (
-                                <tr
-                                  key={row.key}
-                                  className={
-                                    row.target
-                                      ? toneClass[
-                                          deltaTone(row.target.syncStatus, row.target.healthStatus)
-                                        ] || undefined
-                                      : undefined
-                                  }
-                                >
-                                  <td>
-                                    <span
-                                      className={`environment-tag environment-tag--${row.environment}`}
-                                    >
-                                      {row.environment}
-                                    </span>
-                                  </td>
-                                  <td className="mono">{row.region || '—'}</td>
-                                  <td className="mono" title={row.namespace}>
-                                    {row.namespace}
-                                  </td>
-                                  <td className="mono" title={row.target?.clusterName ?? undefined}>
-                                    {row.target?.clusterName ?? (
-                                      <span className="subtle">No targets</span>
-                                    )}
-                                  </td>
-                                  <td>
-                                    {row.target ? (
-                                      <StateDelta
-                                        syncStatus={row.target.syncStatus}
-                                        healthStatus={row.target.healthStatus}
-                                      />
-                                    ) : (
-                                      '—'
-                                    )}
-                                  </td>
-                                  <td>
-                                    {row.target ? <StatusBadge status={row.target.status} /> : '—'}
-                                  </td>
-                                  <td>
-                                    {row.target?.argoApplicationUrl ? (
-                                      <a
-                                        href={row.target.argoApplicationUrl}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        title={row.target.argoApplication}
-                                      >
-                                        Open
-                                      </a>
-                                    ) : (
-                                      <span
-                                        className="mono subtle"
-                                        title={row.target?.argoApplication}
-                                      >
-                                        {row.target?.argoApplication ?? '—'}
-                                      </span>
-                                    )}
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      </td>
-                    </tr>
-                  )}
-                </Fragment>
-              )
-            })}
-          </tbody>
-        </table>
-      </div>
-    </>
+    <DataTable
+      label="Applications"
+      className="applications-table"
+      variant="flush"
+      columns={columns}
+      rows={groups}
+      rowKey={(group) => group.key}
+      sort={{ column: sortKey, direction: sortDirection }}
+      onSort={(column) => onSort(column as SortKey)}
+      rowTone={groupTone}
+      expandedRowId={targetsRowId}
+      renderExpanded={(group) =>
+        isExpanded(group.key) ? <DeploymentTargets group={group} /> : null
+      }
+      mobile={(group) => (
+        <div className="application-row">
+          {expander(group)}
+          <div className="application-row-copy">
+            <span className="application-row-line">
+              {name(group)}
+              <Status domain="lifecycle" status={group.status} />
+            </span>
+            <span className="application-row-line cell-muted">
+              {syncLink(group)}
+              <span className="application-row-scope">{group.environments.join(', ')}</span>
+              <Timestamp value={group.updatedAt} />
+            </span>
+          </div>
+        </div>
+      )}
+    />
+  )
+}
+
+function ArgoLink({ row }: { row: TargetRow }) {
+  if (!row.target) return null
+  const { argoApplication, argoApplicationUrl, clusterName } = row.target
+  if (!argoApplicationUrl) return <span className="mono subtle">{argoApplication}</span>
+  return (
+    <a
+      className="argo-link"
+      href={argoApplicationUrl}
+      target="_blank"
+      rel="noreferrer"
+      title={argoApplication}
+      aria-label={`Open ${clusterName} in Argo CD`}
+    >
+      Argo CD
+      <ExternalLinkIcon aria-hidden="true" />
+    </a>
+  )
+}
+
+/** Nothing for a target that was offboarded: its resources are missing on purpose. */
+function TargetSyncLink({ row }: { row: TargetRow }) {
+  if (!row.target) return <NotReported />
+  if (row.target.status === 'offboarded') return <NotReported label="Offboarded" />
+  return <SyncLink sync={row.target.syncStatus} health={row.target.healthStatus} />
+}
+
+const targetColumns: Column<TargetRow>[] = [
+  {
+    id: 'cluster',
+    header: 'Cluster',
+    rowHeader: true,
+    cell: (row) => row.target?.clusterName ?? <span className="cell-muted">No targets</span>,
+  },
+  { id: 'environment', header: 'Environment', cell: (row) => row.environment },
+  { id: 'region', header: 'Region', cell: (row) => row.region || <NotReported /> },
+  {
+    id: 'namespace',
+    header: 'Namespace',
+    cell: (row) => <span className="mono">{row.namespace}</span>,
+  },
+  {
+    id: 'status',
+    header: 'Status',
+    cell: (row) =>
+      row.target ? <Status domain="lifecycle" status={row.target.status} /> : <NotReported />,
+  },
+  {
+    id: 'sync',
+    header: 'Health and sync',
+    cell: (row) => <TargetSyncLink row={row} />,
+  },
+  { id: 'argo', header: 'Argo CD', cell: (row) => <ArgoLink row={row} /> },
+]
+
+function DeploymentTargets({ group }: { group: ApplicationGroup }) {
+  return (
+    <div className="application-targets">
+      <DataTable
+        label={`Deployment targets for ${group.name}`}
+        columns={targetColumns}
+        rows={flattenTargets(group.records)}
+        rowKey={(row) => row.key}
+        mobile={(row) => (
+          <div className="target-line">
+            <span className="application-row-line">
+              <strong>{row.target?.clusterName ?? 'No targets'}</strong>
+              <ArgoLink row={row} />
+            </span>
+            <span className="application-row-line cell-muted">
+              {row.target && <TargetSyncLink row={row} />}
+              <span className="application-row-scope">
+                {row.environment}, {row.region}
+              </span>
+            </span>
+            <span className="mono cell-muted">{row.namespace}</span>
+          </div>
+        )}
+      />
+      <p className="application-targets-foot">
+        <span>
+          ID <code>{group.applicationId}</code>
+        </span>
+        <CopyButton value={group.applicationId} label="application ID" />
+        <Link to={`/applications/${group.applicationId}`}>Open application</Link>
+      </p>
+    </div>
   )
 }

@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from 'react'
 import type { ApplicationOnboarding } from '../../api/onboarding'
 import { Button } from '../../components/ui/Button'
-import { Dialog, DialogDescription, DialogTitle } from '../../components/ui/Dialog'
-import { releaseScope } from './application-detail'
+import { Dialog, DialogDescription } from '../../components/ui/Dialog'
+import { DialogBody, DialogFooter, DialogHeader } from '../../components/ui/DialogParts'
+import { Field, TextInput } from '../../components/ui/Field'
 
 type Props = {
   record: ApplicationOnboarding
@@ -42,30 +43,23 @@ export function ScaleDialog({
       size="sm"
       dismissible={!submitting}
     >
-      <form onSubmit={submit} noValidate>
-        <header className="dialog-header">
-          <div className="dialog-title-group">
-            <p className="kicker">GitOps scaling</p>
-            <DialogTitle asChild>
-              <h3>Scale {record.name} pods</h3>
-            </DialogTitle>
-          </div>
-        </header>
-        <div className="dialog-body">
+      <form onSubmit={submit} className="dialog-form" noValidate>
+        <DialogHeader
+          kicker={`${record.environment}, ${record.region}`}
+          title={`Scale ${record.name} pods`}
+        />
+        <DialogBody>
           <DialogDescription asChild>
             <p>
-              Set the replica count for <strong>{releaseScope(record)}</strong>. The value is
-              committed to GitHub and synchronized to{' '}
+              The count is committed to GitHub and synced to{' '}
               {record.targets.length === 1
                 ? record.targets[0].clusterName
                 : `${record.targets.length} clusters`}
-              .
+              . Each cluster runs that many pods.
             </p>
           </DialogDescription>
-          <label className="field">
-            <span>Number of pods</span>
-            <input
-              className="input"
+          <Field label="Number of pods" hint="A whole number from 1 to 1000." error={error}>
+            <TextInput
               autoFocus
               type="number"
               min="1"
@@ -74,28 +68,21 @@ export function ScaleDialog({
               inputMode="numeric"
               placeholder="For example, 3"
               value={replicas}
-              aria-invalid={error ? true : undefined}
-              aria-describedby={error ? 'application-scale-error' : undefined}
               onChange={(event) => {
                 setReplicas(event.target.value)
                 onError('')
               }}
             />
-          </label>
-          {error && (
-            <p className="field-error" id="application-scale-error" role="alert">
-              {error}
-            </p>
-          )}
-        </div>
-        <footer className="dialog-footer">
+          </Field>
+        </DialogBody>
+        <DialogFooter>
           <Button disabled={submitting} onClick={onClose}>
             Cancel
           </Button>
           <Button variant="primary" type="submit" loading={submitting}>
             {submitting ? 'Scaling…' : 'Scale pods'}
           </Button>
-        </footer>
+        </DialogFooter>
       </form>
     </Dialog>
   )

@@ -5,6 +5,15 @@ import {
   type ApplicationOnboarding,
   type ResourceNode,
 } from '../../api/onboarding'
+import type { ArgoAppStatus, ArgoOperation } from '../../api/argo'
+import { compareEnvironments } from '../../lib/environments'
+import { normalise } from '../../lib/status'
+import {
+  currentPhaseLabel,
+  isInFlightPhase,
+  operationCount,
+  operationOutcome,
+} from '../argo/operation-phases'
 
 export type ApplicationEndpoint = {
   label: string
@@ -17,10 +26,62 @@ export function releaseScope(record: ApplicationOnboarding) {
   return `${record.environment}-${record.region}`
 }
 
+/**
+ * One option per release for the switcher. The environment is enough to tell
+ * releases apart until two of them share one; only then is the region added.
+ */
+export function releaseOptions(releases: ApplicationOnboarding[]) {
+  return releases.map((release) => {
+    const shared = releases.filter((other) => other.environment === release.environment).length > 1
+    return {
+      value: release.id,
+      label: shared ? `${release.environment} ${release.region}` : release.environment,
+      ariaLabel: `View ${releaseScope(release)} release`,
+      title: releaseScope(release),
+    }
+  })
+}
+
+/** " on 2 of 3" when some but not all targets have drifted. */
+export function driftedShare(targets: ApplicationDeployment[]) {
+  const drifted = targets.filter((target) => normalise(target.syncStatus) === 'outofsync').length
+  return drifted > 0 && drifted < targets.length ? ` on ${drifted} of ${targets.length}` : ''
+}
+
+export type OperationNote = { text: string; running: boolean }
+
+/**
+ * What a target's row says about its Argo CD operation: how far a running one
+ * is, or that the last one did not finish. A sync that went well says nothing.
+ */
+export function operationNote(operation: ArgoOperation | null | undefined): OperationNote | null {
+  if (!operation) return null
+  if (isInFlightPhase(operation.phase)) {
+    const outcome = operationOutcome(operation)
+    if (outcome === 'terminating') return { text: 'Terminating sync', running: true }
+    const count = operationCount(operation)
+    const where = count
+      ? `${count.done} of ${count.total} resources`
+      : currentPhaseLabel(operation)
+          .toLowerCase()
+          .replace(/(pre|post)sync/, '$1-sync')
+    return { text: `${operation.dryRun ? 'Dry run' : 'Syncing'}, ${where}`, running: true }
+  }
+  const outcome = operationOutcome(operation)
+  if (outcome !== 'failed' && outcome !== 'terminated') return null
+  return { text: `Last ${operation.dryRun ? 'dry run' : 'sync'} ${outcome}`, running: false }
+}
+
+/** The targets with an operation in flight, for the page's one-line summary. */
+export function runningTargets(
+  targets: ApplicationDeployment[],
+  statuses: Record<string, ArgoAppStatus | undefined>,
+) {
+  return targets.filter((target) => isInFlightPhase(statuses[target.id]?.operation?.phase))
+}
+
 export function releaseSyncStatus(targets: ApplicationDeployment[]): SyncSummary {
-  const statuses = targets.map((target) =>
-    target.syncStatus.trim().toLowerCase().replace(/\s+/g, ''),
-  )
+  const statuses = targets.map((target) => normalise(target.syncStatus))
   if (statuses.length > 0 && statuses.every((status) => status === 'synced')) return 'Synced'
   if (statuses.some((status) => status === 'outofsync')) return 'Out of Sync'
   return 'Sync pending'
@@ -37,7 +98,8 @@ export function failedTargetReasons(targets: ApplicationDeployment[]) {
   return targets
     .filter((target) => target.status === 'failed')
     .map((target) => {
-      const cluster = target.clusterName.trim() || target.argoApplication.trim() || 'unknown cluster'
+      const cluster =
+        target.clusterName.trim() || target.argoApplication.trim() || 'unknown cluster'
       const reason = (target.message ?? '').trim().replace(/\.$/, '')
       return reason ? `${cluster}: ${reason}` : cluster
     })
@@ -103,7 +165,7 @@ export function valuesFileLink(record: ApplicationOnboarding) {
 
 /**
  * The selected release plus every sibling release of the same application
- * (same name, other environments and regions), in scope order.
+ * (same name, other environments and regions), in promotion order.
  */
 export async function getApplicationReleases(id: string, signal?: AbortSignal) {
   const selected = await getApplicationOnboarding(id, signal)
@@ -127,7 +189,8 @@ export async function getApplicationReleases(id: string, signal?: AbortSignal) {
 
   return matching.sort(
     (left, right) =>
-      releaseScope(left).localeCompare(releaseScope(right)) ||
+      compareEnvironments(left.environment, right.environment) ||
+      left.region.localeCompare(right.region) ||
       left.createdAt.localeCompare(right.createdAt),
   )
 }

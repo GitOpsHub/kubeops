@@ -1,23 +1,16 @@
+/* Still, and held back for a moment: most requests finish before a placeholder
+   would do anything but flash. */
 .skeleton {
   display: block;
-  background: linear-gradient(
-    90deg,
-    var(--skeleton) 0%,
-    var(--skeleton-shine) 50%,
-    var(--skeleton) 100%
-  );
-  background-size: 200% 100%;
+  max-width: 100%;
+  background: var(--skeleton);
   border-radius: var(--radius-xs);
-  animation: skeleton-shimmer 1.4s ease-in-out infinite;
+  animation: skeleton-in 1ms linear 200ms backwards;
 }
 
-@keyframes skeleton-shimmer {
+@keyframes skeleton-in {
   from {
-    background-position: 100% 0;
-  }
-
-  to {
-    background-position: -100% 0;
+    opacity: 0;
   }
 }
 
@@ -29,17 +22,11 @@
   display: grid;
   gap: var(--space-4);
   align-items: center;
-  height: 48px;
-  padding: 0 var(--space-4);
-  border-bottom: 1px solid var(--border);
+  height: var(--row);
+  padding: 0 var(--inset);
+  border-bottom: 1px solid var(--border-subtle);
 }
 
 .skeleton-row:last-child {
   border-bottom: 0;
-}
-
-.skeleton-cards {
-  display: grid;
-  gap: var(--space-3);
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
 }

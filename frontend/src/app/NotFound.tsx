@@ -1,19 +1,20 @@
-import { Link } from 'react-router-dom'
-import { buttonClass } from '../components/ui/button-class'
+import { Link, useLocation } from 'react-router-dom'
 import { EmptyState } from '../components/ui/EmptyState'
 
 export function NotFound() {
+  const { pathname } = useLocation()
   return (
-    <div className="page-error">
+    <section className="page page--sheet" aria-labelledby="not-found-heading">
       <EmptyState
-        title={<h1 className="page-error-title">Page not found</h1>}
-        description="The link may be out of date, or the page has moved."
-        action={
-          <Link className={buttonClass('primary')} to="/">
-            Go to overview
-          </Link>
+        titleAs="h1"
+        title={<span id="not-found-heading">Page not found</span>}
+        description={
+          <>
+            Nothing is at <code className="mono">{pathname}</code>. The link may be out of date.
+          </>
         }
+        action={<Link to="/">Go to Overview</Link>}
       />
-    </div>
+    </section>
   )
 }

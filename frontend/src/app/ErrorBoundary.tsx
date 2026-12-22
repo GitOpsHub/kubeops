@@ -1,6 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react'
-import { Button } from '../components/ui/Button'
-import { EmptyState } from '../components/ui/EmptyState'
+import { ErrorState } from '../components/ui/ErrorState'
 
 type Props = {
   /** Changing this clears a caught error, e.g. on navigation. */
@@ -33,20 +32,15 @@ export class ErrorBoundary extends Component<Props, State> {
   render() {
     if (!this.state.error) return this.props.children
     return (
-      <div className="page-error" role="alert">
-        <EmptyState
+      <section className="page page--sheet">
+        <ErrorState
+          titleAs="h1"
           title="This page failed to render"
-          description={this.state.error.message || 'An unexpected error occurred.'}
-          action={
-            <div className="page-error-actions">
-              <Button onClick={() => this.setState({ error: null })}>Try again</Button>
-              <Button variant="primary" onClick={() => window.location.reload()}>
-                Reload page
-              </Button>
-            </div>
-          }
+          message={`${this.state.error.message || 'An unexpected error occurred'}. The rest of KubeOps still works.`}
+          onRetry={() => window.location.reload()}
+          retryLabel="Reload page"
         />
-      </div>
+      </section>
     )
   }
 }
